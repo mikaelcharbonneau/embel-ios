@@ -147,6 +147,12 @@ final class EmbelBackend: Sendable {
 
     /// Each brand's visible name from its current saved revision. Names are display details only:
     /// if they cannot be read, the saved titles are shown instead.
+    /// The workspace's plan and the credits left this month (`public.get_credit_summary`, the read
+    /// the web app uses). `nil` when it cannot be read, so the app shows nothing rather than a guess.
+    func creditSummary(for workspace: Workspace) async -> CreditSummary? {
+        try? await client.rpc("get_credit_summary", params: ["p_workspace_id": workspace.id]).execute().value
+    }
+
     private func displayNames(for rows: [ProjectRow], in workspace: Workspace) async -> [String: String] {
         var names: [String: String] = [:]
         let chunkSize = 25 // Keeps each request address short.

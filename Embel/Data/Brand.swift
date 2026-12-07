@@ -30,6 +30,15 @@ struct Workspace: Identifiable, Hashable, Decodable {
     let role: String
 }
 
+/// What a workspace has left to spend this month.
+struct CreditSummary: Decodable, Hashable {
+    let planId: String
+    let balance: Int
+
+    /// The plan's name as the web app shows it.
+    var planName: String { planId.prefix(1).uppercased() + planId.dropFirst() }
+}
+
 enum Timestamps {
     /// Reads a Postgres `timestamptz` as PostgREST writes it, with or without fractional seconds.
     static func date(from text: String) -> Date? {

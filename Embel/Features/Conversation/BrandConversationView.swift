@@ -14,7 +14,8 @@ struct BrandConversationView: View {
                     content
                     Color.clear.frame(height: 1).id("end")
                 }
-                .padding(Tokens.Space.s6)
+                .padding(.horizontal, Tokens.Space.s6)
+                .padding(.vertical, Tokens.Space.s3)
                 .frame(maxWidth: 792, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -23,9 +24,74 @@ struct BrandConversationView: View {
             }
         }
         .background(Tokens.Palette.bgCanvas)
-        .navigationTitle(model.conversation?.title ?? title)
+        .safeAreaInset(edge: .top, spacing: 0) { header }
+        .safeAreaInset(edge: .bottom, spacing: 0) { answerBar }
+        .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Section("Step \(step.number) of \(JourneyStep.allCases.count)") {
+                        ForEach(JourneyStep.allCases, id: \.self) { item in
+                            Label(item.name, systemImage: item.number < step.number ? "checkmark" : item.symbol)
+                        }
+                    }
+                } label: {
+                    Label("Step \(step.number) of \(JourneyStep.allCases.count)", systemImage: step.symbol)
+                }
+            }
+        }
         .task { await model.run() }
+    }
+
+    private var name: String { model.conversation?.title ?? title }
+    private var step: JourneyStep { JourneyStep(stage: model.conversation?.stage) }
+
+    /// The brand's name and where it is in the journey, at the top left of the page.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(name)
+                .font(.embelTitleSmall)
+                .foregroundStyle(Tokens.Palette.text)
+                .lineLimit(1)
+            Text(JourneyStep.label(stage: model.conversation?.stage))
+                .font(.embelSmall)
+                .foregroundStyle(Tokens.Palette.textMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Tokens.Space.s6)
+        .padding(.vertical, Tokens.Space.s2)
+        .background(Tokens.Palette.bgCanvas)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Where the answer is sent from: Send for a multiple-choice question, at the bottom of the page.
+    @ViewBuilder private var answerBar: some View {
+        if model.phase == .ready, let turn = model.conversation?.openTurn,
+           let reply = turn.reply, turn.chosenOptionIds == nil,
+           let options = reply.options, !options.isEmpty {
+            let multiple = reply.selectionMode != "single"
+            Group {
+                if model.sending {
+                    Working(text: "Saving your answer…")
+                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
+                } else if multiple {
+                    Button(model.ticked.count == 1 ? "Send 1 choice" : "Send \(model.ticked.count) choices") {
+                        // Sent in the order Embel listed them.
+                        let ids = options.map(\.id).filter(model.ticked.contains)
+                        Task { await model.answer(turn: turn, optionIds: ids) }
+                    }
+                    .buttonStyle(EmbelButtonStyle())
+                    .disabled(model.ticked.isEmpty)
+                }
+            }
+            .frame(maxWidth: 792 - 2 * Tokens.Space.s6, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Tokens.Space.s6)
+            .padding(.vertical, Tokens.Space.s3)
+            .background(Tokens.Palette.bgCanvas)
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -79,10 +145,6 @@ private struct TurnView: View {
     let isOpen: Bool
     let model: BrandConversationModel
 
-    private static let stepNames = [
-        "competitors": "Strategy · Competitors", "audience": "Strategy · Audience",
-        "positioning": "Strategy · Positioning", "personality": "Voice · Personality", "slogan": "Voice · Slogan",
-    ]
     private static let workingText = [
         "competitors": "Researching competitors. This usually takes a minute or two.",
         "audience": "Working out who this brand is for…",
@@ -92,7 +154,7 @@ private struct TurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            Text(Self.stepNames[turn.stage] ?? turn.stage.capitalized)
+            Text(JourneyStep.label(stage: turn.stage))
                 .font(.embelSmall)
                 .foregroundStyle(Tokens.Palette.textMuted)
             switch turn.status {
@@ -148,17 +210,6 @@ private struct TurnView: View {
                 .buttonStyle(.plain)
                 .disabled(model.sending)
                 .accessibilityAddTraits(model.ticked.contains(option.id) ? .isSelected : [])
-            }
-            if model.sending {
-                Working(text: "Saving your answer…")
-            } else if !single {
-                Button("Send") {
-                    // Sent in the order Embel listed them.
-                    let ids = options.map(\.id).filter(model.ticked.contains)
-                    Task { await model.answer(turn: turn, optionIds: ids) }
-                }
-                .buttonStyle(EmbelButtonStyle())
-                .disabled(model.ticked.isEmpty)
             }
         }
     }
@@ -249,5 +300,45 @@ private struct OptionCard: View {
             )
         )
         .contentShape(shape)
+    }
+}
+
+/// The four steps of the brand journey, and where an interview stage sits in them.
+enum JourneyStep: Int, CaseIterable {
+    case strategy = 1, voice, identity, assets
+
+    var number: Int { rawValue }
+
+    var name: String {
+        switch self {
+        case .strategy: "Strategy"
+        case .voice: "Voice"
+        case .identity: "Identity"
+        case .assets: "Assets"
+        }
+    }
+
+    /// A numbered circle, so the bar shows the step at a glance.
+    var symbol: String { "\(rawValue).circle" }
+
+    private static let parts = [
+        "competitors": "Competitors", "audience": "Audience", "positioning": "Positioning",
+        "personality": "Personality", "slogan": "Slogan",
+    ]
+
+    /// The interview covers Strategy and the start of Voice; once it is complete, Name is next.
+    init(stage: String?) {
+        switch stage {
+        case "personality", "slogan", "complete": self = .voice
+        default: self = .strategy
+        }
+    }
+
+    /// "Strategy · Competitors", as the web app names a step and its part.
+    static func label(stage: String?) -> String {
+        guard let stage else { return "Strategy" }
+        if stage == "complete" { return "Voice · Name" }
+        let step = JourneyStep(stage: stage)
+        return Self.parts[stage].map { "\(step.name) · \($0)" } ?? step.name
     }
 }

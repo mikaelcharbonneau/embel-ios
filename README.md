@@ -8,16 +8,26 @@ backend, and nothing in the backend was changed for it.
 
 - **Sign in** with Google, or with the email and password of an existing Embel account. The session is kept in the
   Keychain and refreshed by the Supabase SDK, so you stay signed in between launches.
+- **Three tabs**: Home, Projects and Library, with a Menu button above them. They are standard tabs
+  and toolbar buttons, so on iPhone Duo the system draws them down the right side of the screen:
+  Menu and the screen's own buttons at the top, the tabs at the bottom.
+- **Home**: describe your idea in the prompt box at the bottom (or pick an example, which fills in
+  the same description as on the web). The app saves the brand and starts competitor research right
+  away, as the web app's Home does.
+- **Menu**: a full page with your workspace, the credits left this month and your plan (the same
+  read the web app uses), your five most recent projects, and Sign out. New brand is in its bar.
 - **Projects**: the brands of your current workspace, newest first, with the same visible names as
-  the web app's Projects page. Pull down to refresh; "Show more projects" reads the next page.
-- **New brand**: describe your idea (or pick an example). The app saves the brand and starts
-  competitor research right away, as the web app's Home does.
-- **Brand conversation**: open a brand to see its conversation with Embel and answer the open
-  question: choose competitors and audiences (tick, then Send), then a positioning and a personality
-  (one tap). Each answer asks Embel for the next step.
-- **Sign out** from the Account menu.
+  the web app's Projects page, and a wide New brand button at the bottom. Pull down to refresh;
+  "Show more projects" reads the next page; search looks through the names already loaded.
+- **Brand conversation**: open a brand to see its name and current step at the top, its conversation
+  with Embel, and the open question: choose competitors and audiences (tick, then Send at the bottom),
+  then a positioning and a personality (one tap). Each answer asks Embel for the next step. The bar
+  shows the journey step (1 to 4) and lists the four steps.
+- **Library**: a tab that says Library is on the web for now.
+- **Sign out** from the Menu.
 
-Not here yet: typing a free reply, changing an earlier answer, retrying a failed step, the Name step and
+Not here yet: project previews and progress in the Projects list, Library, Plans, Settings, a side-by-side
+layout for iPhone Duo's inner display, typing a free reply, changing an earlier answer, retrying a failed step, the Name step and
 everything after it (Slogan, Identity, Assets), creating an account with email, password reset,
 Continue with Apple and switching workspace. Those stay on the web for now.
 
@@ -68,8 +78,10 @@ Embel/
   Data/                  EmbelBackend (every call to Supabase), the models and the configuration.
   Design/                Tokens.swift (Embel's design tokens) and shared controls.
   Features/SignIn/       The sign-in screen.
+  Features/Shell/        The tabs, the Menu page and what they share (ShellModel).
+  Features/Home/         Home and its prompt box.
   Features/Brands/       The Projects list.
-  Features/Conversation/ New brand and the brand conversation (Strategy and personality for now).
+  Features/Conversation/ The brand conversation (Strategy and personality for now).
 ```
 
 - **Backend.** The app talks to Supabase directly with the signed-in person's own login, so the
@@ -83,11 +95,11 @@ Embel/
   neutral ink accent, 6-point controls, 8-point cards, borders instead of shadows, 44-point
   targets. Text uses the system font at the nearest Dynamic Type style; bundling Geist and
   Instrument Sans is a follow-up.
-- **iPhone Duo.** The Projects screen is a `NavigationSplitView`: one column on an iPhone and on
-  Duo's outer display, the list beside the chosen brand on Duo's inner display, with the system
-  keeping both columns clear of the fold. Nothing is sized to a fixed screen, forms stay at most 480
-  points wide, and toolbar items have both a title and a symbol so the system can place them in a
-  vertical bar or the overflow menu. See Apple's
+- **iPhone Duo.** The app is a `TabView` whose tabs each hold a `NavigationStack`, and every bar
+  button is a toolbar item with a title and a symbol. That is what lets the system present the bars
+  vertically on the side of the display, as on the closed outer display. Nothing is sized to a fixed
+  screen and content stays within a reading width. In Debug builds, the launch argument
+  `-EmbelDebugScreen projects|library|menu|brand` opens that screen directly, for screenshots. See Apple's
   [Preparing your app for iPhone Duo](https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo).
 
 ## Continue with Google

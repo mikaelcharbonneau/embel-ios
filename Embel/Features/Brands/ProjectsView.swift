@@ -1,0 +1,147 @@
+import SwiftUI
+
+/// The Projects tab: the brands of the person's current workspace, newest first, with one wide
+/// New brand button at the bottom.
+struct ProjectsView: View {
+    let shell: ShellModel
+    @Environment(AppModel.self) private var app
+    @State private var search = ""
+
+    private var model: BrandsModel { shell.brands }
+
+    /// Search looks through the names already on screen.
+    private var shown: [Brand] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return model.brands }
+        return model.brands.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
+    var body: some View {
+        @Bindable var shell = shell
+        NavigationStack(path: $shell.projectsPath) {
+            content
+                .background(Tokens.Palette.bgCanvas)
+                .navigationTitle("Projects")
+                .toolbar { MenuToolbarItem(shell: shell) }
+                .navigationDestination(for: Brand.self) { brand in
+                    BrandConversationView(
+                        model: BrandConversationModel(projectId: brand.id, api: app.backend?.webAPI),
+                        title: brand.name
+                    )
+                    .id(brand.id)
+                }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.status {
+        case .loading:
+            ProgressView()
+                .accessibilityLabel("Loading your projects")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .failed:
+            EmbelEmptyState(
+                systemImage: "exclamationmark.triangle",
+                title: "Your projects didn’t load",
+                message: "Check your connection and try again."
+            ) {
+                Button("Try again") {
+                    Task { await shell.reload(using: app.backend) }
+                }
+                .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                .fixedSize()
+            }
+        case .loaded where model.brands.isEmpty:
+            EmbelEmptyState(
+                systemImage: "sparkles",
+                title: "No projects yet",
+                message: "Describe your idea and Embel starts by researching your competitors."
+            ) {
+                Button("New brand") { shell.newBrand() }
+                    .buttonStyle(EmbelButtonStyle())
+                    .fixedSize()
+            }
+        case .loaded:
+            list
+        }
+    }
+
+    private var list: some View {
+        ScrollView {
+            LazyVStack(spacing: Tokens.Space.s2) {
+                ForEach(shown) { brand in
+                    NavigationLink(value: brand) { BrandRow(brand: brand) }
+                        .buttonStyle(.plain)
+                }
+                if shown.isEmpty {
+                    Text("No projects match “\(search)”.")
+                        .font(.embelSmall)
+                        .foregroundStyle(Tokens.Palette.textMuted)
+                        .padding(.top, Tokens.Space.s6)
+                }
+                if model.hasMore, search.isEmpty { loadMore }
+            }
+            .padding(.horizontal, Tokens.Space.s4)
+            .padding(.vertical, Tokens.Space.s2)
+            .frame(maxWidth: 792)
+            .frame(maxWidth: .infinity)
+        }
+        .searchable(text: $search, prompt: "Search projects")
+        .refreshable { await shell.reload(using: app.backend) }
+        .safeAreaInset(edge: .bottom) {
+            Button { shell.newBrand() } label: {
+                Label("New brand", systemImage: "plus")
+            }
+            .buttonStyle(EmbelButtonStyle())
+            .frame(maxWidth: 792)
+            .padding(.horizontal, Tokens.Space.s4)
+            .padding(.bottom, Tokens.Space.s3)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var loadMore: some View {
+        Button {
+            Task { await model.loadMore(using: app.backend) }
+        } label: {
+            HStack(spacing: Tokens.Space.s2) {
+                if model.loadingMore { ProgressView() }
+                Text(model.loadMoreFailed ? "Couldn’t load more. Try again" : "Show more projects")
+            }
+        }
+        .buttonStyle(EmbelButtonStyle(variant: .secondary))
+        .disabled(model.loadingMore)
+    }
+}
+
+private struct BrandRow: View {
+    let brand: Brand
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        HStack(spacing: Tokens.Space.s3) {
+            VStack(alignment: .leading, spacing: Tokens.Space.s1) {
+                Text(brand.name)
+                    .font(.embelTitleSmall)
+                    .foregroundStyle(Tokens.Palette.text)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                if let createdAt = brand.createdAt {
+                    Text("Created \(createdAt.formatted(date: .abbreviated, time: .omitted))")
+                        .font(.embelSmall)
+                        .foregroundStyle(Tokens.Palette.textMuted)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.embelSmall)
+                .foregroundStyle(Tokens.Palette.textMuted)
+                .accessibilityHidden(true)
+        }
+        .padding(Tokens.Space.s4)
+        .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
+        .background(Tokens.Palette.bgPaper, in: shape)
+        .overlay(shape.strokeBorder(Tokens.Palette.border, lineWidth: Tokens.Size.border))
+        .contentShape(shape)
+    }
+}
