@@ -11,13 +11,19 @@ struct BrandsView: View {
     @Environment(AppModel.self) private var app
     @State private var model = BrandsModel()
     @State private var selection: Brand.ID?
+    @State private var creating = false
 
     var body: some View {
         NavigationSplitView {
             list
                 .navigationTitle("Projects")
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { creating = true } label: {
+                            Label("New brand", systemImage: "plus")
+                        }
+                    }
+                    ToolbarItem(placement: .topBarLeading) {
                         Menu {
                             Section(account.email) {
                                 Button(role: .destructive) {
@@ -33,7 +39,11 @@ struct BrandsView: View {
                 }
         } detail: {
             if let brand = model.brands.first(where: { $0.id == selection }) {
-                BrandDetailView(brand: brand, workspace: model.workspace)
+                BrandConversationView(
+                    model: BrandConversationModel(projectId: brand.id, api: app.backend?.webAPI),
+                    title: brand.name
+                )
+                .id(brand.id)
             } else {
                 EmbelEmptyState(
                     systemImage: "square.grid.2x2",
@@ -44,6 +54,12 @@ struct BrandsView: View {
             }
         }
         .task { await model.reload(using: app.backend) }
+        .fullScreenCover(isPresented: $creating) {
+            NewBrandView(api: app.backend?.webAPI) {
+                creating = false
+                Task { await model.reload(using: app.backend) }
+            }
+        }
     }
 
     @ViewBuilder private var list: some View {
@@ -70,8 +86,12 @@ struct BrandsView: View {
             EmbelEmptyState(
                 systemImage: "sparkles",
                 title: "No projects yet",
-                message: "Brands you start in Embel on the web appear here."
-            )
+                message: "Describe your idea and Embel starts by researching your competitors."
+            ) {
+                Button("New brand") { creating = true }
+                    .buttonStyle(EmbelButtonStyle())
+                    .fixedSize()
+            }
             .background(Tokens.Palette.bgCanvas)
         case .loaded:
             List(selection: $selection) {

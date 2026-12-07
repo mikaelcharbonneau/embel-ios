@@ -2,12 +2,15 @@ import AuthenticationServices
 import Foundation
 import Supabase
 
-/// Everything the app asks of Embel's backend. It talks to Supabase directly with the signed-in
+/// Everything the app asks of Embel's backend. Reads go to Supabase directly with the signed-in
 /// person's own login, so the database's row security decides what they can read, exactly as it
-/// does for the web app. Nothing here writes, and nothing here needed a backend change.
+/// does for the web app. Anything that writes or starts AI work goes through the web app's API
+/// (`webAPI`), signed in with the same login.
 final class EmbelBackend: Sendable {
     private let client: SupabaseClient
     private let configuration: AppConfiguration
+    /// The web app's API, for creating brands and AI steps.
+    let webAPI: EmbelWebAPI
 
     /// Where Google sends the person back to after they sign in. It must be on the Supabase
     /// project's list of allowed redirect addresses (Authentication, URL Configuration).
@@ -15,10 +18,16 @@ final class EmbelBackend: Sendable {
 
     init(configuration: AppConfiguration) {
         self.configuration = configuration
-        client = SupabaseClient(
+        let client = SupabaseClient(
             supabaseURL: configuration.supabaseURL,
             supabaseKey: configuration.publishableKey
         )
+        self.client = client
+        webAPI = EmbelWebAPI(baseURL: configuration.webURL) {
+            // Reading the session refreshes the access token when it is about to expire.
+            let session = try await client.auth.session
+            return (session.accessToken, session.user.id.uuidString.lowercased())
+        }
     }
 
     // MARK: Session

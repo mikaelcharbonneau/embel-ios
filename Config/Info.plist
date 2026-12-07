@@ -4,6 +4,8 @@
 <dict>
 	<key>EmbelSupabaseHost</key>
 	<string>$(SUPABASE_HOST)</string>
+	<key>EmbelWebHost</key>
+	<string>$(EMBEL_WEB_HOST)</string>
 	<key>EmbelSupabasePublishableKey</key>
 	<string>$(SUPABASE_PUBLISHABLE_KEY)</string>
 </dict>

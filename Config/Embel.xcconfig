@@ -8,4 +8,7 @@ EMBEL_BUNDLE_ID = com.embel.ios
 SUPABASE_HOST =
 SUPABASE_PUBLISHABLE_KEY =
 
+// The web app whose API the app calls (no "https://": an xcconfig reads "//" as a comment).
+EMBEL_WEB_HOST = www.embel.xyz
+
 #include? "Local.xcconfig"

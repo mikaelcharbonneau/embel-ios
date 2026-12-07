@@ -8,5 +8,8 @@
 SUPABASE_HOST = your-project-ref.supabase.co
 SUPABASE_PUBLISHABLE_KEY = sb_publishable_your_key
 
+// Optional: another web app to call, such as a preview deployment.
+// EMBEL_WEB_HOST = www.embel.xyz
+
 // Optional: your own bundle identifier, to run on a real iPhone with your Apple developer team.
 // EMBEL_BUNDLE_ID = com.example.embel

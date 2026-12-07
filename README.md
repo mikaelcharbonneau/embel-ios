@@ -10,10 +10,17 @@ backend, and nothing in the backend was changed for it.
   Keychain and refreshed by the Supabase SDK, so you stay signed in between launches.
 - **Projects**: the brands of your current workspace, newest first, with the same visible names as
   the web app's Projects page. Pull down to refresh; "Show more projects" reads the next page.
+- **New brand**: describe your idea (or pick an example). The app saves the brand and starts
+  competitor research right away, as the web app's Home does, then shows the competitors Embel found.
+  Opening a brand from the list shows its latest competitor research.
 - **Sign out** from the Account menu.
 
-Not here yet: creating an account with email, password reset, Continue with Apple, switching
-workspace, the brand journey itself and anything that starts AI work. Those stay on the web for now.
+Not here yet: choosing competitors and the rest of the journey (Audience, Positioning, Voice,
+Identity, Assets), creating an account with email, password reset, Continue with Apple and switching
+workspace. Those stay on the web for now.
+
+Creating a brand needs the web app's iPhone access (embel pull request #319, `docs/iphone-app-access.md`
+there) to be live on the server `EMBEL_WEB_HOST` points at (`www.embel.xyz` by default).
 
 ## Build it in Xcode
 
@@ -59,14 +66,16 @@ Embel/
   Data/                  EmbelBackend (every call to Supabase), the models and the configuration.
   Design/                Tokens.swift (Embel's design tokens) and shared controls.
   Features/SignIn/       The sign-in screen.
-  Features/Brands/       The Projects list and a brand's page.
+  Features/Brands/       The Projects list.
+  Features/Conversation/ New brand and the brand conversation (competitor research for now).
 ```
 
 - **Backend.** The app talks to Supabase directly with the signed-in person's own login, so the
   database's row security decides what they can read, as it does for the web app. It reads
-  `public.current_workspace`, `public.list_my_workspaces`, `projects` and `project_revisions`, and
-  writes nothing. The web app's own API routes take the browser's cookie session, so the app does
-  not call them.
+  `public.current_workspace`, `public.list_my_workspaces`, `projects` and `project_revisions`.
+  Everything that writes or starts AI work goes through the web app's API (`Data/EmbelWebAPI.swift`),
+  signed in with `Authorization: Bearer <Supabase access token>` and `X-Embel-Account`, so credits,
+  limits and ownership checks stay on the server.
 - **Design.** `Design/Tokens.swift` mirrors `src/styles/embel/tokens.css` in the web app's repository
   (the December 1 look):
   neutral ink accent, 6-point controls, 8-point cards, borders instead of shadows, 44-point
