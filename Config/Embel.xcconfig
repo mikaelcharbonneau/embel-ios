@@ -1,0 +1,11 @@
+// Build settings shared by every configuration of the Embel iPhone app.
+//
+// The Supabase address and publishable key are not kept in the repository. Copy
+// Local.example.xcconfig to Local.xcconfig (ignored by git) and fill them in. Without them the app
+// still builds, and says on screen that it is not connected.
+
+EMBEL_BUNDLE_ID = com.embel.ios
+SUPABASE_HOST =
+SUPABASE_PUBLISHABLE_KEY =
+
+#include? "Local.xcconfig"

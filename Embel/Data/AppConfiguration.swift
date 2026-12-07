@@ -1,0 +1,26 @@
+import Foundation
+
+/// Where the app finds Embel's Supabase project. The values come from `Config/Local.xcconfig`
+/// through Info.plist (see the README); they are the public address and publishable key, never a
+/// secret key.
+struct AppConfiguration {
+    let supabaseURL: URL
+    let publishableKey: String
+
+    /// `nil` when the build has no Supabase address or key, so the app can say so on screen.
+    static func load(from bundle: Bundle = .main) -> AppConfiguration? {
+        let host = string("EmbelSupabaseHost", in: bundle)
+        let key = string("EmbelSupabasePublishableKey", in: bundle)
+        guard
+            !host.isEmpty, !key.isEmpty,
+            !host.contains("/"), !host.hasPrefix("your-project-ref"),
+            let url = URL(string: "https://\(host)"), url.host != nil
+        else { return nil }
+        return AppConfiguration(supabaseURL: url, publishableKey: key)
+    }
+
+    private static func string(_ name: String, in bundle: Bundle) -> String {
+        (bundle.object(forInfoDictionaryKey: name) as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+}

@@ -1,0 +1,9 @@
+# Your own Supabase address and key (see README.md)
+Config/Local.xcconfig
+
+# Xcode
+xcuserdata/
+DerivedData/
+build/
+*.xcuserstate
+.swiftpm/
