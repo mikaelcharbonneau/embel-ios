@@ -196,3 +196,15 @@ extension EmbelEmptyState where Action == EmptyView {
         self.init(systemImage: systemImage, title: title, message: message) { EmptyView() }
     }
 }
+
+/// Leaves the bar's own title out when the page already shows it (iOS 18 and later; earlier
+/// versions keep the title in the bar).
+struct HidesBarTitle: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.toolbar(removing: .title)
+        } else {
+            content
+        }
+    }
+}

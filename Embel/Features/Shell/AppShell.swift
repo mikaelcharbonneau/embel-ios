@@ -59,21 +59,3 @@ struct MenuToolbarItem: ToolbarContent {
         }
     }
 }
-
-/// Library is not on iPhone yet; the tab says so instead of showing an empty list.
-struct LibraryView: View {
-    let shell: ShellModel
-
-    var body: some View {
-        NavigationStack {
-            EmbelEmptyState(
-                systemImage: "books.vertical",
-                title: "Library isn’t on iPhone yet",
-                message: "Everything Embel has made for your brands is in Library on the web."
-            )
-            .background(Tokens.Palette.bgCanvas)
-            .navigationTitle("Library")
-            .toolbar { MenuToolbarItem(shell: shell) }
-        }
-    }
-}
