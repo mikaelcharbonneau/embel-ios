@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 import Supabase
 
@@ -6,8 +7,14 @@ import Supabase
 /// does for the web app. Nothing here writes, and nothing here needed a backend change.
 final class EmbelBackend: Sendable {
     private let client: SupabaseClient
+    private let configuration: AppConfiguration
+
+    /// Where Google sends the person back to after they sign in. It must be on the Supabase
+    /// project's list of allowed redirect addresses (Authentication, URL Configuration).
+    static let providerRedirect = URL(string: "embel://auth-callback")!
 
     init(configuration: AppConfiguration) {
+        self.configuration = configuration
         client = SupabaseClient(
             supabaseURL: configuration.supabaseURL,
             supabaseKey: configuration.publishableKey
@@ -26,6 +33,38 @@ final class EmbelBackend: Sendable {
     func signIn(email: String, password: String) async throws -> String {
         let session = try await client.auth.signIn(email: email, password: password)
         return session.user.email ?? email
+    }
+
+    /// Whether Continue with Google is switched on in the Supabase project, read from its public
+    /// settings as the web app does. Uncertain means no: the button is then not shown.
+    func isGoogleEnabled() async -> Bool {
+        var request = URLRequest(url: configuration.supabaseURL.appendingPathComponent("auth/v1/settings"))
+        request.setValue(configuration.publishableKey, forHTTPHeaderField: "apikey")
+        request.timeoutInterval = 5
+        guard
+            let (data, response) = try? await URLSession.shared.data(for: request),
+            (response as? HTTPURLResponse)?.statusCode == 200,
+            let settings = try? JSONDecoder().decode(AuthSettings.self, from: data)
+        else { return false }
+        return settings.external["google"] == true
+    }
+
+    /// Opens Google's sign-in page in the system's sign-in sheet and finishes the session when it
+    /// returns. Supabase runs the exchange with Google; the app never sees the Google password.
+    func signInWithGoogle() async throws -> String {
+        let session = try await client.auth.signInWithOAuth(
+            provider: .google,
+            redirectTo: Self.providerRedirect
+        ) { (webSession: ASWebAuthenticationSession) in
+            // Share the browser's cookies, so someone already signed in to Google is not asked again.
+            webSession.prefersEphemeralWebBrowserSession = false
+        }
+        // The same rule as the web app: no session without a confirmed email address.
+        guard session.user.emailConfirmedAt != nil else {
+            try? await client.auth.signOut(scope: .local)
+            throw BackendError.emailNotConfirmed
+        }
+        return session.user.email ?? ""
     }
 
     func signOut() async {
@@ -127,6 +166,7 @@ final class EmbelBackend: Sendable {
 
 enum BackendError: Error {
     case noWorkspace
+    case emailNotConfirmed
     case unexpectedAnswer
 }
 
@@ -137,7 +177,19 @@ func isWrongCredentials(_ error: Error) -> Bool {
 
 /// True when the account exists but its email address has not been confirmed yet.
 func isEmailNotConfirmed(_ error: Error) -> Bool {
-    (error as? AuthError)?.errorCode == .emailNotConfirmed
+    if case BackendError.emailNotConfirmed = error { return true }
+    return (error as? AuthError)?.errorCode == .emailNotConfirmed
+}
+
+/// True when the person closed the sign-in sheet themselves.
+func isSignInCancelled(_ error: Error) -> Bool {
+    if error is CancellationError { return true }
+    return (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
+}
+
+/// The part of Supabase's public Auth settings the app reads.
+private struct AuthSettings: Decodable {
+    let external: [String: Bool]
 }
 
 // Column names as the database writes them.

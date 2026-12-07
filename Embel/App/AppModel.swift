@@ -17,6 +17,8 @@ final class AppModel {
     }
 
     private(set) var phase: Phase = .starting
+    /// Whether to offer Continue with Google: only when it is switched on in Supabase.
+    private(set) var googleEnabled = false
     @ObservationIgnored private(set) var backend: EmbelBackend?
     @ObservationIgnored private var started = false
 
@@ -29,11 +31,13 @@ final class AppModel {
         }
         let backend = EmbelBackend(configuration: configuration)
         self.backend = backend
+        async let google = backend.isGoogleEnabled()
         if let email = await backend.currentEmail() {
             phase = .signedIn(Account(email: email))
         } else {
             phase = .signedOut
         }
+        googleEnabled = await google
         // A session that ends elsewhere (revoked, or the account deleted) returns to Sign in.
         for await _ in backend.signedOutEvents() {
             phase = .signedOut
@@ -44,6 +48,12 @@ final class AppModel {
         guard let backend else { return }
         let signedInEmail = try await backend.signIn(email: email, password: password)
         phase = .signedIn(Account(email: signedInEmail))
+    }
+
+    func signInWithGoogle() async throws {
+        guard let backend else { return }
+        let email = try await backend.signInWithGoogle()
+        phase = .signedIn(Account(email: email))
     }
 
     func signOut() async {

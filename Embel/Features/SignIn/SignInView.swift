@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Sign in with the email and password of an existing Embel account. Creating an account,
-/// resetting a password and Continue with Google or Apple stay on the web for now.
+/// Sign in with Google (when it is switched on) or with the email and password of an existing
+/// Embel account. Resetting a password and Continue with Apple stay on the web for now.
 struct SignInView: View {
     @Environment(AppModel.self) private var model
     @State private var email = ""
@@ -30,9 +30,34 @@ struct SignInView: View {
                             .font(.embelTitleLarge)
                             .foregroundStyle(Tokens.Palette.text)
                             .accessibilityAddTraits(.isHeader)
-                        Text("Use the email and password of your Embel account.")
+                        Text(model.googleEnabled ? "Continue with Google, or use your email and password." : "Use the email and password of your Embel account.")
                             .font(.embelSmall)
                             .foregroundStyle(Tokens.Palette.textMuted)
+                    }
+                }
+
+                if model.googleEnabled {
+                    VStack(spacing: Tokens.Space.s5) {
+                        Button(action: continueWithGoogle) {
+                            HStack(spacing: Tokens.Space.s2) {
+                                Image("GoogleMark")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 18, height: 18)
+                                    .accessibilityHidden(true)
+                                Text("Continue with Google")
+                            }
+                        }
+                        .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                        .disabled(busy)
+                        HStack(spacing: Tokens.Space.s3) {
+                            Rectangle().fill(Tokens.Palette.border).frame(height: Tokens.Size.border)
+                            Text("or")
+                                .font(.embelSmall)
+                                .foregroundStyle(Tokens.Palette.textMuted)
+                            Rectangle().fill(Tokens.Palette.border).frame(height: Tokens.Size.border)
+                        }
+                        .accessibilityHidden(true)
                     }
                 }
 
@@ -98,6 +123,27 @@ struct SignInView: View {
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
         .background(Tokens.Palette.bgCanvas)
+    }
+
+    private func continueWithGoogle() {
+        guard !busy else { return }
+        emailError = nil
+        passwordError = nil
+        formError = nil
+        focus = nil
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await model.signInWithGoogle()
+                password = ""
+            } catch {
+                if isSignInCancelled(error) { return }
+                formError = isEmailNotConfirmed(error)
+                    ? "Google hasn’t confirmed this email address, so we couldn’t sign you in."
+                    : "We couldn’t sign you in with Google just now. Try again, or use your email and password."
+            }
+        }
     }
 
     private func submit() {

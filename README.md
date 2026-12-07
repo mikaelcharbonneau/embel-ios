@@ -6,13 +6,13 @@ backend, and nothing in the backend was changed for it.
 
 ## What works today (first milestone)
 
-- **Sign in** with the email and password of an existing Embel account. The session is kept in the
+- **Sign in** with Google, or with the email and password of an existing Embel account. The session is kept in the
   Keychain and refreshed by the Supabase SDK, so you stay signed in between launches.
 - **Projects**: the brands of your current workspace, newest first, with the same visible names as
   the web app's Projects page. Pull down to refresh; "Show more projects" reads the next page.
 - **Sign out** from the Account menu.
 
-Not here yet: creating an account, password reset, Continue with Google or Apple, switching
+Not here yet: creating an account with email, password reset, Continue with Apple, switching
 workspace, the brand journey itself and anything that starts AI work. Those stay on the web for now.
 
 ## Build it in Xcode
@@ -78,6 +78,17 @@ Embel/
   points wide, and toolbar items have both a title and a symbol so the system can place them in a
   vertical bar or the overflow menu. See Apple's
   [Preparing your app for iPhone Duo](https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo).
+
+## Continue with Google
+
+The button appears only when Google is switched on in the Supabase project (the same public
+setting the web app reads). It opens Google in the system's sign-in sheet and Supabase finishes the
+exchange, then returns to the app at `embel://auth-callback`.
+
+**One-time setup:** that address must be on the project's allow-list. In the Supabase dashboard open
+Authentication, URL Configuration, and add `embel://auth-callback` under Redirect URLs. Without it
+Supabase sends the person to the website instead and the app's sign-in does not finish. As on the
+web, someone signing in with Google for the first time gets a new Embel account.
 
 ## Things to know
 
