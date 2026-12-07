@@ -10,6 +10,7 @@ struct SignInView: View {
     @State private var passwordError: String?
     @State private var formError: String?
     @State private var busy = false
+    @State private var passwordShown = false
     @FocusState private var focus: Field?
 
     private enum Field { case email, password }
@@ -48,12 +49,33 @@ struct SignInView: View {
                             .accessibilityLabel("Email")
                     }
                     EmbelField(label: "Password", error: passwordError) {
-                        SecureField("", text: $password)
+                        HStack(spacing: Tokens.Space.s2) {
+                            Group {
+                                if passwordShown {
+                                    TextField("", text: $password)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
+                                } else {
+                                    SecureField("", text: $password)
+                                }
+                            }
                             .textContentType(.password)
                             .submitLabel(.go)
                             .focused($focus, equals: .password)
                             .onSubmit(submit)
                             .accessibilityLabel("Password")
+                            Button {
+                                passwordShown.toggle()
+                            } label: {
+                                Image(systemName: passwordShown ? "eye.slash" : "eye")
+                                    .foregroundStyle(Tokens.Palette.textMuted)
+                                    .frame(width: Tokens.Size.control, height: Tokens.Size.control)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, -Tokens.Space.s3)
+                            .accessibilityLabel(passwordShown ? "Hide password" : "Show password")
+                        }
                     }
                     if let formError {
                         EmbelErrorMessage(text: formError)
