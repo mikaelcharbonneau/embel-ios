@@ -27,10 +27,15 @@ backend, and nothing in the backend was changed for it.
   saves it, asks Embel to read it, and applies Embel's answer when it settles the step by itself
   (`messages`, `advance` and `open.next` in the web app's `docs/iphone-app-access.md`). Opening a brand
   never starts AI work by itself; only something you send or tap does.
-- **Library**: a tab that says Library is on the web for now.
+- **Library**: every file Embel has made for your brands, in the web app's two views ("In your
+  brands" and "Everything made"), grouped by brand and by the journey's sections, with the same names
+  ("Logo concept 3"). Filter by project or file type, search the names on screen, and open a file to
+  see it at full size and save or share it. Pictures are read through the web app's private preview
+  route and checked against the file's recorded hash before they are shown or shared.
 - **Sign out** from the Menu.
 
-Not here yet: logo previews and progress in the Projects list, Library, Plans, Settings, stopping Embel while it works, changing an earlier answer, retrying a failed step, the Name step and
+Not here yet: logo previews and progress in the Projects list, liking, saving and choosing files in
+Library and a file's earlier versions, Plans, Settings, stopping Embel while it works, changing an earlier answer, retrying a failed step, the Name step and
 everything after it (Slogan, Identity, Assets), creating an account with email, password reset,
 Continue with Apple and switching workspace. Those stay on the web for now.
 
@@ -85,6 +90,7 @@ Embel/
   Features/Home/         Home and its prompt box.
   Features/Brands/       The Projects list.
   Features/Conversation/ The brand conversation (Strategy and personality for now).
+  Features/Library/       The Library: the list, a file's page and the pictures.
 ```
 
 - **Backend.** The app talks to Supabase directly with the signed-in person's own login, so the

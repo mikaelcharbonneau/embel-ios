@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The web app's API (`/api/...`), called as the signed-in person. Each request carries their Supabase
@@ -59,6 +60,78 @@ final class EmbelWebAPI: Sendable {
             "POST", "/api/app/brands/\(projectId)/advance", body: body
         )
         return answer.conversation
+    }
+
+    // MARK: Library
+
+    /// One page of the Library: the files of the person's workspace, newest first.
+    func library(
+        tab: LibraryTab, projectId: String?, format: String?, after cursor: LibraryCursor?
+    ) async throws -> LibraryPage {
+        var query = [URLQueryItem(name: "tab", value: tab.rawValue)]
+        if let projectId { query.append(URLQueryItem(name: "projectId", value: projectId.lowercased())) }
+        if let format { query.append(URLQueryItem(name: "format", value: format)) }
+        if let cursor {
+            let json = String(decoding: try JSONEncoder().encode(cursor), as: UTF8.self)
+            query.append(URLQueryItem(name: "cursor", value: json))
+        }
+        var components = URLComponents()
+        components.queryItems = query
+        // A "+" in a time zone would be read as a space on the way in.
+        let encoded = (components.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
+        return try await send("GET", "/api/assets?\(encoded)", body: Optional<Empty>.none)
+    }
+
+    /// The bytes of a stored file, checked against the hash its record carries, so what is shown or
+    /// shared is exactly the file Embel saved. Pictures come through the private preview route;
+    /// other files through a signed address that lasts a minute.
+    func file(of version: AssetVersion) async throws -> Data {
+        let data: Data
+        if version.canPreview {
+            data = try await bytes("/api/assets/\(version.versionId)/preview", accept: version.previewMime)
+        } else {
+            let download: AssetDownload = try await send(
+                "GET", "/api/assets/\(version.versionId)/download", body: Optional<Empty>.none
+            )
+            guard download.versionId.lowercased() == version.versionId.lowercased(),
+                  download.contentHash == version.contentHash, download.url.scheme == "https"
+            else { throw WebAPIError.unexpectedAnswer }
+            do {
+                let (body, response) = try await URLSession.shared.data(from: download.url)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw WebAPIError.unexpectedAnswer }
+                data = body
+            } catch let error as WebAPIError {
+                throw error
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch {
+                throw WebAPIError.offline
+            }
+        }
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard hash == version.contentHash else { throw WebAPIError.unexpectedAnswer }
+        return data
+    }
+
+    private func bytes(_ path: String, accept: String) async throws -> Data {
+        guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
+        let (token, userId) = try await credentials()
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw WebAPIError.offline
+        }
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw WebAPIError.unexpectedAnswer }
+        guard (200..<300).contains(status) else { throw WebAPIError(status: status, code: nil) }
+        return data
     }
 
     // MARK: AI steps
