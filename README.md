@@ -1,3 +1,112 @@
 # Embel for iPhone
 
-The native iPhone and iPhone Duo app for Embel.
+A native SwiftUI app for iPhone, including iPhone Duo. The web app and the backend live in
+[mikaelcharbonneau/embel](https://github.com/mikaelcharbonneau/embel); this app uses the same Supabase
+backend, and nothing in the backend was changed for it.
+
+## What works today (first milestone)
+
+- **Sign in** with Google, or with the email and password of an existing Embel account. The session is kept in the
+  Keychain and refreshed by the Supabase SDK, so you stay signed in between launches.
+- **Projects**: the brands of your current workspace, newest first, with the same visible names as
+  the web app's Projects page. Pull down to refresh; "Show more projects" reads the next page.
+- **New brand**: describe your idea (or pick an example). The app saves the brand and starts
+  competitor research right away, as the web app's Home does.
+- **Brand conversation**: open a brand to see its conversation with Embel and answer the open
+  question: choose competitors and audiences (tick, then Send), then a positioning and a personality
+  (one tap). Each answer asks Embel for the next step.
+- **Sign out** from the Account menu.
+
+Not here yet: typing a free reply, changing an earlier answer, retrying a failed step, the Name step and
+everything after it (Slogan, Identity, Assets), creating an account with email, password reset,
+Continue with Apple and switching workspace. Those stay on the web for now.
+
+Creating a brand needs the web app's iPhone access (embel pull request #319, `docs/iphone-app-access.md`
+there) to be live on the server `EMBEL_WEB_HOST` points at (`www.embel.xyz` by default).
+
+## Build it in Xcode
+
+You need a Mac with **Xcode 16 or later**. Use **Xcode 27 or later** to see the app at full size on
+iPhone Duo and to get the iPhone Duo simulator; with an older Xcode the app still runs on Duo, but
+iOS does not let it extend under the status bar and camera.
+
+1. Open `Embel.xcodeproj` in Xcode. The first time, Xcode downloads the one dependency
+   ([supabase-swift](https://github.com/supabase/supabase-swift)); give it a minute.
+2. Tell the app where Embel's Supabase project is. In `Config`, copy `Local.example.xcconfig` to
+   `Local.xcconfig` and fill in two values:
+   - `SUPABASE_HOST`: the project address **without** `https://`, for example
+     `abcdefghijklmnop.supabase.co`.
+   - `SUPABASE_PUBLISHABLE_KEY`: the publishable key (`sb_publishable_…`). It is the value the web
+     app reads from `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`; you can also find both in the Supabase
+     dashboard under Project Settings, API Keys.
+
+   `Local.xcconfig` is ignored by git. Never put a secret or service-role key in it: the app only
+   needs the publishable key, and everything in an app can be read by whoever installs it.
+3. Choose an iPhone simulator (iPhone Duo if you have Xcode 27) and press **Run** (⌘R).
+
+If you skip step 2 the app still builds and opens, and says "Embel is not connected yet".
+
+To run on a real iPhone, select the Embel target, open Signing & Capabilities and choose your team.
+If the bundle identifier `com.embel.ios` is taken for your team, set your own with
+`EMBEL_BUNDLE_ID` in `Local.xcconfig`.
+
+From Terminal, the same build is:
+
+```sh
+xcodebuild -project Embel.xcodeproj -scheme Embel \
+  -destination 'generic/platform=iOS Simulator' build
+```
+
+## How it is put together
+
+```
+Embel.xcodeproj          The project. The Embel folder is a synchronized folder: a file added on
+                         disk appears in Xcode, with no project file edits.
+Config/                  Build settings, Info.plist additions and your Local.xcconfig.
+Embel/
+  App/                   The app entry point and who is signed in (AppModel).
+  Data/                  EmbelBackend (every call to Supabase), the models and the configuration.
+  Design/                Tokens.swift (Embel's design tokens) and shared controls.
+  Features/SignIn/       The sign-in screen.
+  Features/Brands/       The Projects list.
+  Features/Conversation/ New brand and the brand conversation (Strategy and personality for now).
+```
+
+- **Backend.** The app talks to Supabase directly with the signed-in person's own login, so the
+  database's row security decides what they can read, as it does for the web app. It reads
+  `public.current_workspace`, `public.list_my_workspaces`, `projects` and `project_revisions`.
+  Everything that writes or starts AI work goes through the web app's API (`Data/EmbelWebAPI.swift`),
+  signed in with `Authorization: Bearer <Supabase access token>` and `X-Embel-Account`, so credits,
+  limits and ownership checks stay on the server.
+- **Design.** `Design/Tokens.swift` mirrors `src/styles/embel/tokens.css` in the web app's repository
+  (the December 1 look):
+  neutral ink accent, 6-point controls, 8-point cards, borders instead of shadows, 44-point
+  targets. Text uses the system font at the nearest Dynamic Type style; bundling Geist and
+  Instrument Sans is a follow-up.
+- **iPhone Duo.** The Projects screen is a `NavigationSplitView`: one column on an iPhone and on
+  Duo's outer display, the list beside the chosen brand on Duo's inner display, with the system
+  keeping both columns clear of the fold. Nothing is sized to a fixed screen, forms stay at most 480
+  points wide, and toolbar items have both a title and a symbol so the system can place them in a
+  vertical bar or the overflow menu. See Apple's
+  [Preparing your app for iPhone Duo](https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo).
+
+## Continue with Google
+
+The button appears only when Google is switched on in the Supabase project (the same public
+setting the web app reads). It opens Google in the system's sign-in sheet and Supabase finishes the
+exchange, then returns to the app at `embel://auth-callback`.
+
+**One-time setup:** that address must be on the project's allow-list. In the Supabase dashboard open
+Authentication, URL Configuration, and add `embel://auth-callback` under Redirect URLs. Without it
+Supabase sends the person to the website instead and the app's sign-in does not finish. As on the
+web, someone signing in with Google for the first time gets a new Embel account.
+
+## Things to know
+
+- **CAPTCHA.** The web app has a Turnstile check on sign-in that is off until it is keyed
+  (`docs/auth-captcha.md` in the web app's repository). Supabase applies that check to every sign-in, so once it is switched
+  on, sign-in from this app will be refused until the app shows the check too. Add that before
+  switching it on.
+- **Email confirmation.** An account whose email address is not confirmed cannot sign in; the app
+  says so.
+- The app has no automated tests or CI yet.

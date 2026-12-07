@@ -1,0 +1,45 @@
+import SwiftUI
+
+@main
+struct EmbelApp: App {
+    @State private var model = AppModel()
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(model)
+                .tint(Tokens.Palette.accent)
+                // The web app is light only; follow it until a dark palette exists.
+                .preferredColorScheme(.light)
+        }
+    }
+}
+
+/// Chooses the screen for the account's state.
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ZStack {
+            Tokens.Palette.bgCanvas.ignoresSafeArea()
+            switch model.phase {
+            case .starting:
+                ProgressView()
+                    .accessibilityLabel("Opening Embel")
+            case .notConfigured:
+                EmbelEmptyState(
+                    systemImage: "wrench.and.screwdriver",
+                    title: "Embel is not connected yet",
+                    message: "This build has no Supabase address or key. Add them to Config/Local.xcconfig and build again; the steps are in README.md."
+                )
+            case .signedOut:
+                SignInView()
+            case .signedIn(let account):
+                BrandsView(account: account)
+                    // A different account starts with a fresh list.
+                    .id(account.email)
+            }
+        }
+        .task { await model.start() }
+    }
+}

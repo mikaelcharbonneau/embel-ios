@@ -1,0 +1,15 @@
+// Copy this file to Local.xcconfig and fill in the two values. Local.xcconfig is ignored by git.
+//
+// SUPABASE_HOST is the project address without "https://" (an xcconfig file treats "//" as the start
+// of a comment), for example abcdefghijklmnop.supabase.co
+// SUPABASE_PUBLISHABLE_KEY is the publishable key (sb_publishable_...), the same value the web app
+// reads from NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY. Never put a secret or service-role key here.
+
+SUPABASE_HOST = your-project-ref.supabase.co
+SUPABASE_PUBLISHABLE_KEY = sb_publishable_your_key
+
+// Optional: another web app to call, such as a preview deployment.
+// EMBEL_WEB_HOST = www.embel.xyz
+
+// Optional: your own bundle identifier, to run on a real iPhone with your Apple developer team.
+// EMBEL_BUNDLE_ID = com.example.embel
