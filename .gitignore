@@ -7,3 +7,6 @@ DerivedData/
 build/
 *.xcuserstate
 .swiftpm/
+
+# Simulator screenshots taken while checking a build
+.screenshots/
