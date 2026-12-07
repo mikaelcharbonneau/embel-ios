@@ -10,6 +10,43 @@ struct BrandConversationView: View {
     @FocusState private var replyFocused: Bool
 
     var body: some View {
+        panes
+        .navigationTitle(name)
+        .navigationBarTitleDisplayMode(.inline)
+        .modifier(BrandHeader(name: name, step: JourneyStep.label(stage: model.conversation?.stage)))
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Section("Step \(step.number) of \(JourneyStep.allCases.count)") {
+                        ForEach(JourneyStep.allCases, id: \.self) { item in
+                            Label(item.name, systemImage: item.number < step.number ? "checkmark" : item.symbol)
+                        }
+                    }
+                } label: {
+                    Label("Step \(step.number) of \(JourneyStep.allCases.count)", systemImage: step.symbol)
+                }
+            }
+        }
+        .task { await model.run() }
+    }
+
+    /// On a wide screen (iPhone Duo's inner display) the conversation sits beside the brand so far,
+    /// and the system keeps both clear of the fold. On a phone-width screen it is the conversation alone.
+    @ViewBuilder private var panes: some View {
+        if #available(iOS 27.1, *) {
+            ArrangementView {
+                chat
+            } secondary: {
+                BrandSoFarView(conversation: model.conversation)
+            }
+            .arrangementViewStyle(.split.axes(.horizontal))
+            .background(Tokens.Palette.bgCanvas)
+        } else {
+            chat
+        }
+    }
+
+    private var chat: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.Space.s4) {
@@ -30,23 +67,6 @@ struct BrandConversationView: View {
         }
         .background(Tokens.Palette.bgCanvas)
         .safeAreaInset(edge: .bottom, spacing: 0) { answerBar }
-        .navigationTitle(name)
-        .navigationBarTitleDisplayMode(.inline)
-        .modifier(BrandHeader(name: name, step: JourneyStep.label(stage: model.conversation?.stage)))
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    Section("Step \(step.number) of \(JourneyStep.allCases.count)") {
-                        ForEach(JourneyStep.allCases, id: \.self) { item in
-                            Label(item.name, systemImage: item.number < step.number ? "checkmark" : item.symbol)
-                        }
-                    }
-                } label: {
-                    Label("Step \(step.number) of \(JourneyStep.allCases.count)", systemImage: step.symbol)
-                }
-            }
-        }
-        .task { await model.run() }
     }
 
     private var name: String { model.conversation?.title ?? title }
@@ -136,6 +156,8 @@ struct BrandConversationView: View {
                             turn: turn,
                             open: conversation.open?.turnId == turn.id ? conversation.open : nil,
                             canChoose: conversation.choiceTurnId == turn.id,
+                            // The pinned header already names the current step.
+                            showsStep: turn.stage != conversation.stage,
                             model: model
                         )
                     }
@@ -170,6 +192,8 @@ private struct TurnView: View {
     let open: BrandConversation.OpenTurn?
     /// Its options can still be answered.
     let canChoose: Bool
+    /// Earlier steps keep their label; the current one is named in the page's header.
+    let showsStep: Bool
     let model: BrandConversationModel
 
     private var isOpen: Bool { open != nil }
@@ -188,9 +212,11 @@ private struct TurnView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            Text(JourneyStep.label(stage: turn.stage))
-                .font(.embelSmall)
-                .foregroundStyle(Tokens.Palette.textMuted)
+            if showsStep {
+                Text(JourneyStep.label(stage: turn.stage))
+                    .font(.embelSmall)
+                    .foregroundStyle(Tokens.Palette.textMuted)
+            }
             switch turn.status {
             case .working:
                 Working(text: workingText)

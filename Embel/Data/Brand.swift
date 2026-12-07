@@ -6,6 +6,9 @@ struct Brand: Identifiable, Hashable {
     /// The name people see: the name given with Rename, else the chosen brand name, else the
     /// saved project title. The same rule as the web app's project list.
     var name: String
+    /// What the person said they are building (the saved brief), so unnamed brands can be told
+    /// apart. `nil` when it could not be read.
+    var idea: String?
     let createdAt: Date?
     /// Where this brand sits in the list, for reading the page after it.
     let cursor: BrandCursor

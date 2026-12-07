@@ -14,19 +14,36 @@ struct AppShell: View {
         @Bindable var shell = shell
         TabView(selection: $shell.tab) {
             HomeView(shell: shell)
-                .tabItem { Label("Home", systemImage: "house") }
+                .tabItem { TabLabel("Home", systemImage: "house") }
                 .tag(ShellModel.Tab.home)
             ProjectsView(shell: shell)
-                .tabItem { Label("Projects", systemImage: "folder") }
+                .tabItem { TabLabel("Projects", systemImage: "folder") }
                 .tag(ShellModel.Tab.projects)
             LibraryView(shell: shell)
-                .tabItem { Label("Library", systemImage: "books.vertical") }
+                .tabItem { TabLabel("Library", systemImage: "books.vertical") }
                 .tag(ShellModel.Tab.library)
         }
         .task { await shell.reload(using: app.backend) }
         .fullScreenCover(isPresented: $shell.menuOpen) {
             MenuView(account: account, shell: shell)
         }
+    }
+}
+
+/// A tab's label with its symbol in outline: the system would fill it, which reads heavy beside
+/// the bar's other buttons.
+private struct TabLabel: View {
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        Label(title, systemImage: systemImage)
+            .environment(\.symbolVariants, .none)
     }
 }
 

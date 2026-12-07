@@ -34,7 +34,7 @@ struct MenuView: View {
                     if !recent.isEmpty {
                         section("Recent projects") {
                             ForEach(recent) { brand in
-                                Button { shell.open(brand) } label: { row(brand.name) }
+                                Button { shell.open(brand) } label: { row(brand.name, below: brand.idea) }
                                     .buttonStyle(.plain)
                             }
                         }
@@ -80,12 +80,20 @@ struct MenuView: View {
         }
     }
 
-    private func row(_ text: String, detail: String? = nil) -> some View {
+    private func row(_ text: String, detail: String? = nil, below: String? = nil) -> some View {
         HStack(spacing: Tokens.Space.s3) {
-            Text(text)
-                .font(.embelBody)
-                .foregroundStyle(Tokens.Palette.text)
-                .lineLimit(1)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(text)
+                    .font(.embelBody)
+                    .foregroundStyle(Tokens.Palette.text)
+                    .lineLimit(1)
+                if let below {
+                    Text(below)
+                        .font(.embelSmall)
+                        .foregroundStyle(Tokens.Palette.textMuted)
+                        .lineLimit(1)
+                }
+            }
             Spacer(minLength: 0)
             if let detail {
                 Text(detail)

@@ -7,6 +7,13 @@ struct ProjectsView: View {
     @Environment(AppModel.self) private var app
     @State private var search = ""
     @State private var searching = false
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    /// One column on a phone-width screen, two on a wide one such as iPhone Duo's inner display:
+    /// an even number, so the gap between columns falls on the fold.
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Tokens.Space.s4, alignment: .top), count: widthClass == .regular ? 2 : 1)
+    }
 
     private var model: BrandsModel { shell.brands }
 
@@ -14,7 +21,9 @@ struct ProjectsView: View {
     private var shown: [Brand] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return model.brands }
-        return model.brands.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        return model.brands.filter {
+            $0.name.localizedCaseInsensitiveContains(query) || ($0.idea?.localizedCaseInsensitiveContains(query) ?? false)
+        }
     }
 
     var body: some View {
@@ -77,11 +86,15 @@ struct ProjectsView: View {
 
     private var list: some View {
         ScrollView {
-            LazyVStack(spacing: Tokens.Space.s2) {
+            LazyVGrid(columns: columns, spacing: Tokens.Space.s2) {
                 ForEach(shown) { brand in
                     NavigationLink(value: brand) { BrandRow(brand: brand) }
                         .buttonStyle(.plain)
                 }
+            }
+            .padding(.horizontal, Tokens.Space.s4)
+            .padding(.top, Tokens.Space.s2)
+            VStack(spacing: Tokens.Space.s2) {
                 if shown.isEmpty {
                     Text("No projects match “\(search)”.")
                         .font(.embelSmall)
@@ -92,20 +105,19 @@ struct ProjectsView: View {
             }
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.vertical, Tokens.Space.s2)
-            .frame(maxWidth: 792)
-            .frame(maxWidth: .infinity)
         }
         .searchable(text: $search, isPresented: $searching, prompt: "Search projects")
         .refreshable { await shell.reload(using: app.backend) }
         .safeAreaInset(edge: .bottom) {
-            Button { shell.newBrand() } label: {
-                Label("New brand", systemImage: "plus")
+            // In the same columns as the cards, so on a wide screen the button stays on one side of the fold.
+            LazyVGrid(columns: columns) {
+                Button { shell.newBrand() } label: {
+                    Label("New brand", systemImage: "plus")
+                }
+                .buttonStyle(EmbelButtonStyle())
             }
-            .buttonStyle(EmbelButtonStyle())
-            .frame(maxWidth: 792)
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.bottom, Tokens.Space.s3)
-            .frame(maxWidth: .infinity)
         }
     }
 
@@ -135,6 +147,13 @@ private struct BrandRow: View {
                     .foregroundStyle(Tokens.Palette.text)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
+                if let idea = brand.idea {
+                    Text(idea)
+                        .font(.embelSmall)
+                        .foregroundStyle(Tokens.Palette.text)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
                 if let createdAt = brand.createdAt {
                     Text("Created \(createdAt.formatted(date: .abbreviated, time: .omitted))")
                         .font(.embelSmall)
@@ -148,7 +167,7 @@ private struct BrandRow: View {
                 .accessibilityHidden(true)
         }
         .padding(Tokens.Space.s4)
-        .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, maxHeight: .infinity, alignment: .topLeading)
         .background(Tokens.Palette.bgPaper, in: shape)
         .overlay(shape.strokeBorder(Tokens.Palette.border, lineWidth: Tokens.Size.border))
         .contentShape(shape)

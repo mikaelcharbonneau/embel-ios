@@ -17,7 +17,7 @@ backend, and nothing in the backend was changed for it.
 - **Menu**: a full page with your workspace, the credits left this month and your plan (the same
   read the web app uses), your five most recent projects, and Sign out. New brand is in its bar.
 - **Projects**: the brands of your current workspace, newest first, with the same visible names as
-  the web app's Projects page, and a wide New brand button at the bottom. Pull down to refresh;
+  the web app's Projects page and each brand's idea under its name, and a wide New brand button at the bottom. Pull down to refresh;
   "Show more projects" reads the next page; the Search button in the bar looks through the names already loaded.
 - **Brand conversation**: open a brand to see its name and current step at the top, its conversation
   with Embel, and the open question: choose competitors and audiences (tick, then Send at the bottom),
@@ -30,8 +30,7 @@ backend, and nothing in the backend was changed for it.
 - **Library**: a tab that says Library is on the web for now.
 - **Sign out** from the Menu.
 
-Not here yet: project previews and progress in the Projects list, Library, Plans, Settings, a side-by-side
-layout for iPhone Duo's inner display, stopping Embel while it works, changing an earlier answer, retrying a failed step, the Name step and
+Not here yet: logo previews and progress in the Projects list, Library, Plans, Settings, stopping Embel while it works, changing an earlier answer, retrying a failed step, the Name step and
 everything after it (Slogan, Identity, Assets), creating an account with email, password reset,
 Continue with Apple and switching workspace. Those stay on the web for now.
 
