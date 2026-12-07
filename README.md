@@ -101,7 +101,10 @@ Embel/
 - **iPhone Duo.** The app is a `TabView` whose tabs each hold a `NavigationStack`, and every bar
   button is a toolbar item with a title and a symbol. That is what lets the system present the bars
   vertically on the side of the display, as on the closed outer display. Nothing is sized to a fixed
-  screen and content stays within a reading width. In Debug builds, the launch argument
+  screen and content stays within a reading width. On the inner display, Projects is a
+  two-column grid and a brand is an `ArrangementView` (iOS 27.1): the conversation beside "the brand so
+  far" (the idea and the choices made at each step), arranged by the system; on the outer display it is
+  the conversation alone. In Debug builds, the launch argument
   `-EmbelDebugScreen projects|library|menu|brand` opens that screen directly, for screenshots. See Apple's
   [Preparing your app for iPhone Duo](https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo).
 
