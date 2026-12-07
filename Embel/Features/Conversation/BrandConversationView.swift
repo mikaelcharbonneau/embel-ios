@@ -21,8 +21,11 @@ struct BrandConversationView: View {
                 .frame(maxWidth: 792, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .onChange(of: model.conversation?.items.count) {
-                withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+            // Whenever the conversation changes (a message sent, Embel's reply arriving), bring the
+            // start of the newest part into view, so a long reply is read from its top.
+            .onChange(of: model.conversation) { _, conversation in
+                guard let last = conversation?.items.last else { return }
+                withAnimation { proxy.scrollTo(last.id, anchor: .top) }
             }
         }
         .background(Tokens.Palette.bgCanvas)
@@ -79,7 +82,7 @@ struct BrandConversationView: View {
     @ViewBuilder private func choicesToSend(_ conversation: BrandConversation) -> some View {
         if let turn = conversation.choiceTurn, let guided = turn.reply, guided.selectionMode != "single",
            let options = guided.options, !options.isEmpty {
-            Button(model.ticked.count == 1 ? "Send 1 choice" : "Send \(model.ticked.count) choices") {
+            Button(sendChoicesTitle) {
                 // Sent in the order Embel listed them.
                 let ids = options.map(\.id).filter(model.ticked.contains)
                 Task { await model.answer(turn: turn, optionIds: ids) }
@@ -90,14 +93,22 @@ struct BrandConversationView: View {
         }
     }
 
+    private var sendChoicesTitle: String {
+        switch model.ticked.count {
+        case 0: "Choose, then send"
+        case 1: "Send 1 choice"
+        default: "Send \(model.ticked.count) choices"
+        }
+    }
+
     private func sendReply() {
         let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !model.working else { return }
         replyFocused = false
         Task {
-            // The box keeps the text when it could not be saved.
-            if await model.send(text: text), reply.trimmingCharacters(in: .whitespacesAndNewlines) == text {
-                reply = ""
+            await model.send(text: text) {
+                // Only what was sent is cleared; anything typed since stays.
+                if reply.trimmingCharacters(in: .whitespacesAndNewlines) == text { reply = "" }
             }
         }
     }

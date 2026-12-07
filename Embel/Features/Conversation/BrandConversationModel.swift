@@ -102,16 +102,14 @@ final class BrandConversationModel {
     }
 
     /// Saves a reply the person typed, then asks Embel to read it, as the website's reply box does.
-    /// Returns whether it was saved, so the box keeps the text when it was not.
-    @discardableResult
-    func send(text: String) async -> Bool {
-        var saved = false
+    /// `saved` runs as soon as the reply is saved, before Embel answers, so the box can clear then
+    /// and keeps the text when it could not be saved.
+    func send(text: String, saved: @escaping () -> Void) async {
         await act { [self] api, projectId in
             guard let revision = conversation?.revision else { return }
             conversation = try await api.message(projectId: projectId, text: text, revision: revision)
-            saved = true
+            saved()
         }
-        return saved
     }
 
     /// One thing the person asked for: the change itself, then whatever follows from it.

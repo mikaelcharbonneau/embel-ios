@@ -18,7 +18,7 @@ backend, and nothing in the backend was changed for it.
   read the web app uses), your five most recent projects, and Sign out. New brand is in its bar.
 - **Projects**: the brands of your current workspace, newest first, with the same visible names as
   the web app's Projects page, and a wide New brand button at the bottom. Pull down to refresh;
-  "Show more projects" reads the next page; search looks through the names already loaded.
+  "Show more projects" reads the next page; the Search button in the bar looks through the names already loaded.
 - **Brand conversation**: open a brand to see its name and current step at the top, its conversation
   with Embel, and the open question: choose competitors and audiences (tick, then Send at the bottom),
   then a positioning and a personality (one tap). Each answer asks Embel for the next step. The bar

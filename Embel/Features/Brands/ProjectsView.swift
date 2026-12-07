@@ -6,6 +6,7 @@ struct ProjectsView: View {
     let shell: ShellModel
     @Environment(AppModel.self) private var app
     @State private var search = ""
+    @State private var searching = false
 
     private var model: BrandsModel { shell.brands }
 
@@ -22,7 +23,15 @@ struct ProjectsView: View {
             content
                 .background(Tokens.Palette.bgCanvas)
                 .navigationTitle("Projects")
-                .toolbar { MenuToolbarItem(shell: shell) }
+                .toolbar {
+                    MenuToolbarItem(shell: shell)
+                    // A button, so search has a place in the vertical bar on iPhone Duo.
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { searching = true } label: {
+                            Label("Search projects", systemImage: "magnifyingglass")
+                        }
+                    }
+                }
                 .navigationDestination(for: Brand.self) { brand in
                     BrandConversationView(
                         model: BrandConversationModel(projectId: brand.id, api: app.backend?.webAPI),
@@ -86,7 +95,7 @@ struct ProjectsView: View {
             .frame(maxWidth: 792)
             .frame(maxWidth: .infinity)
         }
-        .searchable(text: $search, prompt: "Search projects")
+        .searchable(text: $search, isPresented: $searching, prompt: "Search projects")
         .refreshable { await shell.reload(using: app.backend) }
         .safeAreaInset(edge: .bottom) {
             Button { shell.newBrand() } label: {
