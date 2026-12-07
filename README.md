@@ -11,13 +11,15 @@ backend, and nothing in the backend was changed for it.
 - **Projects**: the brands of your current workspace, newest first, with the same visible names as
   the web app's Projects page. Pull down to refresh; "Show more projects" reads the next page.
 - **New brand**: describe your idea (or pick an example). The app saves the brand and starts
-  competitor research right away, as the web app's Home does, then shows the competitors Embel found.
-  Opening a brand from the list shows its latest competitor research.
+  competitor research right away, as the web app's Home does.
+- **Brand conversation**: open a brand to see its conversation with Embel and answer the open
+  question: choose competitors and audiences (tick, then Send), then a positioning and a personality
+  (one tap). Each answer asks Embel for the next step.
 - **Sign out** from the Account menu.
 
-Not here yet: choosing competitors and the rest of the journey (Audience, Positioning, Voice,
-Identity, Assets), creating an account with email, password reset, Continue with Apple and switching
-workspace. Those stay on the web for now.
+Not here yet: typing a free reply, changing an earlier answer, retrying a failed step, the Name step and
+everything after it (Slogan, Identity, Assets), creating an account with email, password reset,
+Continue with Apple and switching workspace. Those stay on the web for now.
 
 Creating a brand needs the web app's iPhone access (embel pull request #319, `docs/iphone-app-access.md`
 there) to be live on the server `EMBEL_WEB_HOST` points at (`www.embel.xyz` by default).
@@ -67,7 +69,7 @@ Embel/
   Design/                Tokens.swift (Embel's design tokens) and shared controls.
   Features/SignIn/       The sign-in screen.
   Features/Brands/       The Projects list.
-  Features/Conversation/ New brand and the brand conversation (competitor research for now).
+  Features/Conversation/ New brand and the brand conversation (Strategy and personality for now).
 ```
 
 - **Backend.** The app talks to Supabase directly with the signed-in person's own login, so the

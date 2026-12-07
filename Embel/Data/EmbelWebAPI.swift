@@ -24,29 +24,36 @@ final class EmbelWebAPI: Sendable {
         return answer.project
     }
 
-    // MARK: AI steps
-
-    /// Asks for one Strategy step for the brand's saved revision, as the website's project page
-    /// does. The key makes a repeated tap (or a retry after a lost answer) reuse the same run.
-    func startStrategyStep(projectId: String, operation: String, revision: Int) async throws -> GenerationRun {
-        let body = StartGenerationBody(
-            kind: operation,
-            idempotencyKey: "strategy.engine.v1:\(projectId):\(revision):\(operation)",
-            input: .init(expectedRevision: revision)
+    /// The brand's conversation: the person's messages, Embel's replies and the turn that is open.
+    func conversation(projectId: String) async throws -> BrandConversation {
+        let answer: ConversationResponse = try await send(
+            "GET", "/api/app/brands/\(projectId)/conversation", body: Optional<Empty>.none
         )
-        let answer: GenerationRunResponse = try await send(
-            "POST", "/api/projects/\(projectId)/generations", body: body
-        )
-        return answer.run
+        return answer.conversation
     }
 
-    /// The brand's runs of one kind, newest first.
-    func runs(projectId: String, kind: String) async throws -> [GenerationRun] {
-        let kindQuery = kind.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? kind
-        let answer: GenerationRunsResponse = try await send(
-            "GET", "/api/projects/\(projectId)/generations?kind=\(kindQuery)", body: Optional<Empty>.none
+    /// Saves the person's choice among the open turn's options and opens the next step.
+    func answer(projectId: String, turnId: String, optionIds: [String], revision: Int) async throws -> BrandConversation {
+        let body = AnswerBody(turnId: turnId, optionIds: optionIds, expectedRevision: revision)
+        let answer: ConversationResponse = try await send(
+            "POST", "/api/app/brands/\(projectId)/answers", body: body
         )
-        return answer.runs
+        return answer.conversation
+    }
+
+    // MARK: AI steps
+
+    /// Asks Embel for the open turn, as the website's project page does. The server gives the key,
+    /// so a repeated tap, a retry or the website asking for the same step all reuse one run.
+    func ask(projectId: String, turn: BrandConversation.OpenTurn) async throws {
+        let body = StartGenerationBody(
+            kind: turn.kind,
+            idempotencyKey: turn.idempotencyKey,
+            input: .init(expectedRevision: turn.inputRevision)
+        )
+        let _: GenerationRunResponse = try await send(
+            "POST", "/api/projects/\(projectId)/generations", body: body
+        )
     }
 
     // MARK: Transport
@@ -142,9 +149,15 @@ private struct StartGenerationBody: Encodable {
     let input: Input
 }
 
+private struct AnswerBody: Encodable {
+    let turnId: String
+    let optionIds: [String]
+    let expectedRevision: Int
+}
+
+private struct ConversationResponse: Decodable { let conversation: BrandConversation }
 private struct StartedBrandResponse: Decodable { let project: StartedBrand }
 private struct GenerationRunResponse: Decodable { let run: GenerationRun }
-private struct GenerationRunsResponse: Decodable { let runs: [GenerationRun] }
 
 /// A brand as the start route returns it.
 struct StartedBrand: Decodable, Hashable {

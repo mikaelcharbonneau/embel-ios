@@ -1,40 +1,45 @@
 import Foundation
 import Observation
 
-/// A brand's conversation with Embel: for now its first step, competitor research.
+/// A brand's conversation with Embel: the Strategy and Voice interview (competitors, audience,
+/// positioning, personality). The server assembles the conversation; this model starts brands,
+/// asks Embel for the open step, saves the person's answers and follows the work.
 @MainActor
 @Observable
 final class BrandConversationModel {
     enum Phase: Equatable {
         /// Saving the new brand.
         case saving
-        /// Reading what Embel has already done for this brand.
+        /// Reading the conversation for the first time.
         case loading
-        /// Embel is researching competitors.
-        case researching
-        /// Embel answered.
-        case answered(GuidedReply)
-        /// Nothing has been asked for this brand from the app yet.
-        case idle
+        case ready
+        /// Nothing could be shown at all.
         case failed(String)
     }
 
     private(set) var phase: Phase
-    private(set) var projectId: String?
-    /// The person's first message, when the brand was started here.
+    private(set) var conversation: BrandConversation?
+    /// A request is on its way (asking Embel, or saving an answer).
+    private(set) var sending = false
+    /// The last action failed; the conversation itself is still shown.
+    private(set) var actionError: String?
+    /// The options ticked in a multiple-choice question, before Send.
+    var ticked: Set<String> = []
+    /// The person's first message, shown while a brand started here is being saved.
     let prompt: String?
 
     @ObservationIgnored private let api: EmbelWebAPI?
     /// Kept for retries: the same key makes the server return the same brand, never a second one.
     @ObservationIgnored private let requestKey = UUID()
-    @ObservationIgnored private var runId: String?
-
-    private static let research = "strategy.competitors"
+    @ObservationIgnored private var projectId: String?
+    /// A brand started here asks for its competitor research by itself, as the website's Home does.
+    @ObservationIgnored private var askWhenLoaded: Bool
 
     /// A brand started from the person's first message.
     init(prompt: String, api: EmbelWebAPI?) {
         self.prompt = prompt
         self.api = api
+        askWhenLoaded = true
         phase = .saving
     }
 
@@ -43,66 +48,85 @@ final class BrandConversationModel {
         prompt = nil
         self.projectId = projectId
         self.api = api
+        askWhenLoaded = false
         phase = .loading
     }
 
-    /// Runs until the conversation has an answer or fails. Call again to retry after a failure.
+    /// Embel is working on the open turn.
+    var working: Bool { sending || conversation?.openTurn?.status == .working }
+
+    /// Loads the conversation and follows it while Embel works. Call again to retry after a failure.
     func run() async {
         guard let api else { return }
         do {
             if projectId == nil {
                 phase = .saving
-                let brand = try await api.startBrand(prompt: prompt ?? "", requestKey: requestKey)
-                projectId = brand.id
+                projectId = try await api.startBrand(prompt: prompt ?? "", requestKey: requestKey).id
             }
             guard let projectId else { return }
-            if prompt != nil && runId == nil {
-                // A brand started here: its first turn waits at revision 1 for competitor research.
-                // Until a run is admitted, a retry asks again with the same key.
-                phase = .researching
-                let run = try await api.startStrategyStep(projectId: projectId, operation: Self.research, revision: 1)
-                runId = run.id
-                try await follow(api: api, projectId: projectId, initial: run)
-            } else {
-                phase = .loading
-                let runs = try await api.runs(projectId: projectId, kind: Self.research)
-                guard let latest = runs.first(where: { $0.id == runId }) ?? runs.first else {
-                    phase = .idle
-                    return
-                }
-                runId = latest.id
-                try await follow(api: api, projectId: projectId, initial: latest)
+            if conversation == nil { phase = .loading }
+            conversation = try await api.conversation(projectId: projectId)
+            phase = .ready
+            if askWhenLoaded, conversation?.openTurn?.status == .notStarted {
+                await ask()
             }
+            askWhenLoaded = false
+            try await follow(api: api, projectId: projectId)
         } catch is CancellationError {
             return
-        } catch let error as WebAPIError {
-            phase = .failed(error.message)
         } catch {
-            phase = .failed(WebAPIError.offline.message)
+            let message = (error as? WebAPIError ?? .offline).message
+            if conversation == nil { phase = .failed(message) } else { actionError = message }
         }
     }
 
-    /// Polls the run every few seconds until it finishes, as the website does.
-    private func follow(api: EmbelWebAPI, projectId: String, initial: GenerationRun) async throws {
-        var run = initial
-        while run.isWorking {
-            phase = .researching
-            try await Task.sleep(for: .seconds(3))
-            let runs = try await api.runs(projectId: projectId, kind: Self.research)
-            guard let latest = runs.first(where: { $0.id == run.id }) else { throw WebAPIError.unexpectedAnswer }
-            run = latest
+    /// Asks Embel for the open turn. One deliberate tap; the server's key keeps it to one run.
+    func ask() async {
+        guard let api, let projectId, let open = conversation?.open, !sending else { return }
+        sending = true
+        actionError = nil
+        defer { sending = false }
+        do {
+            try await api.ask(projectId: projectId, turn: open)
+            conversation = try await api.conversation(projectId: projectId)
+        } catch is CancellationError {
+            return
+        } catch {
+            actionError = (error as? WebAPIError ?? .offline).message
         }
-        switch run.status {
-        case .succeeded:
-            if let reply = run.guidance {
-                phase = .answered(reply)
-            } else {
-                phase = .failed(WebAPIError.unexpectedAnswer.message)
-            }
-        case .cancelled:
-            phase = .failed("The research was stopped. Your brand is saved; open it on the web to start again.")
-        default:
-            phase = .failed("The research didn’t finish, and its credits were returned. Your brand is saved; open it on the web to try again.")
+    }
+
+    /// Saves the person's choice, then asks Embel for the next step, as the website's Send does.
+    func answer(turn: BrandConversation.Turn, optionIds: [String]) async {
+        guard let api, let projectId, let current = conversation, !sending, !optionIds.isEmpty else { return }
+        sending = true
+        actionError = nil
+        do {
+            conversation = try await api.answer(
+                projectId: projectId, turnId: turn.id, optionIds: optionIds, revision: current.revision
+            )
+            ticked = []
+            sending = false
+            if conversation?.openTurn?.status == .notStarted { await ask() }
+            try await follow(api: api, projectId: projectId)
+        } catch is CancellationError {
+            sending = false
+        } catch WebAPIError.busy {
+            // The brand changed somewhere else (the website, another device): show where it is now.
+            sending = false
+            conversation = (try? await api.conversation(projectId: projectId)) ?? conversation
+            actionError = "This brand changed somewhere else. Here is where it is now."
+        } catch {
+            sending = false
+            actionError = (error as? WebAPIError ?? .offline).message
+        }
+    }
+
+    /// Reads the conversation every few seconds while Embel works, as the website does.
+    private func follow(api: EmbelWebAPI, projectId: String) async throws {
+        while conversation?.openTurn?.status == .working {
+            try await Task.sleep(for: .seconds(3))
+            conversation = try await api.conversation(projectId: projectId)
         }
     }
 }
