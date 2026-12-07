@@ -65,36 +65,13 @@ struct HomeView: View {
     }
 
     private var composer: some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-        return HStack(alignment: .bottom, spacing: Tokens.Space.s2) {
-            TextField("An idea you can’t stop thinking about…", text: $prompt, axis: .vertical)
-                .lineLimit(1...6)
-                .font(.embelBody)
-                .foregroundStyle(Tokens.Palette.text)
-                .focused($focused)
-                .padding(.vertical, Tokens.Space.s2)
-                .accessibilityLabel("Describe your idea")
-            Button(action: send) {
-                Image(systemName: "arrow.up")
-                    .font(.embelLabel)
-                    .frame(width: 36, height: 36)
-                    .foregroundStyle(canSend ? Tokens.Palette.onAccent : Tokens.Palette.textMuted)
-                    .background(
-                        canSend ? Tokens.Palette.accent : Tokens.Palette.bgSunken,
-                        in: RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
-                    )
-                    .frame(width: Tokens.Size.control, height: Tokens.Size.control)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSend)
-            .accessibilityLabel("Send prompt")
-        }
-        .padding(.leading, Tokens.Space.s4)
-        .padding(.trailing, Tokens.Space.s1)
-        .padding(.vertical, Tokens.Space.s1)
-        .background(Tokens.Palette.bgPaper, in: shape)
-        .overlay(shape.strokeBorder(Tokens.Palette.borderControl, lineWidth: Tokens.Size.border))
+        EmbelComposer(
+            text: $prompt,
+            placeholder: "An idea you can’t stop thinking about…",
+            label: "Describe your idea",
+            focused: $focused,
+            onSend: send
+        )
         .frame(maxWidth: 640)
         .padding(.horizontal, Tokens.Space.s4)
         .padding(.bottom, Tokens.Space.s3)

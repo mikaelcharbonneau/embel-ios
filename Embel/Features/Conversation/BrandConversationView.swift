@@ -6,6 +6,8 @@ import SwiftUI
 struct BrandConversationView: View {
     @State var model: BrandConversationModel
     var title: String = "New brand"
+    @State private var reply = ""
+    @FocusState private var replyFocused: Bool
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -24,10 +26,10 @@ struct BrandConversationView: View {
             }
         }
         .background(Tokens.Palette.bgCanvas)
-        .safeAreaInset(edge: .top, spacing: 0) { header }
         .safeAreaInset(edge: .bottom, spacing: 0) { answerBar }
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(BrandHeader(name: name, step: JourneyStep.label(stage: model.conversation?.stage)))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -47,50 +49,56 @@ struct BrandConversationView: View {
     private var name: String { model.conversation?.title ?? title }
     private var step: JourneyStep { JourneyStep(stage: model.conversation?.stage) }
 
-    /// The brand's name and where it is in the journey, at the top left of the page.
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(name)
-                .font(.embelTitleSmall)
-                .foregroundStyle(Tokens.Palette.text)
-                .lineLimit(1)
-            Text(JourneyStep.label(stage: model.conversation?.stage))
-                .font(.embelSmall)
-                .foregroundStyle(Tokens.Palette.textMuted)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Tokens.Space.s6)
-        .padding(.vertical, Tokens.Space.s2)
-        .background(Tokens.Palette.bgCanvas)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    /// Where the answer is sent from: Send for a multiple-choice question, at the bottom of the page.
+    /// The reply box, at the bottom of the page for as long as the conversation has started. The
+    /// choices ticked in a multiple-choice question are sent from the same surface, above the field.
     @ViewBuilder private var answerBar: some View {
-        if model.phase == .ready, let turn = model.conversation?.openTurn,
-           let reply = turn.reply, turn.chosenOptionIds == nil,
-           let options = reply.options, !options.isEmpty {
-            let multiple = reply.selectionMode != "single"
-            Group {
-                if model.sending {
-                    Working(text: "Saving your answer…")
-                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
-                } else if multiple {
-                    Button(model.ticked.count == 1 ? "Send 1 choice" : "Send \(model.ticked.count) choices") {
-                        // Sent in the order Embel listed them.
-                        let ids = options.map(\.id).filter(model.ticked.contains)
-                        Task { await model.answer(turn: turn, optionIds: ids) }
-                    }
-                    .buttonStyle(EmbelButtonStyle())
-                    .disabled(model.ticked.isEmpty)
+        if model.phase == .ready, let conversation = model.conversation, conversation.stage != nil {
+            VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+                if model.sending { Working(text: "Sending…") }
+                EmbelComposer(
+                    text: $reply,
+                    placeholder: "Reply in your own words, or ask a question…",
+                    label: "Reply to Embel",
+                    enabled: !model.working,
+                    focused: $replyFocused,
+                    onSend: sendReply
+                ) {
+                    choicesToSend(conversation)
                 }
             }
             .frame(maxWidth: 792 - 2 * Tokens.Space.s6, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Tokens.Space.s6)
-            .padding(.vertical, Tokens.Space.s3)
+            .padding(.top, Tokens.Space.s2)
+            .padding(.bottom, Tokens.Space.s3)
             .background(Tokens.Palette.bgCanvas)
+        }
+    }
+
+    /// Send for a multiple-choice question: the count, and one button, on top of the reply field.
+    @ViewBuilder private func choicesToSend(_ conversation: BrandConversation) -> some View {
+        if let turn = conversation.choiceTurn, let guided = turn.reply, guided.selectionMode != "single",
+           let options = guided.options, !options.isEmpty {
+            Button(model.ticked.count == 1 ? "Send 1 choice" : "Send \(model.ticked.count) choices") {
+                // Sent in the order Embel listed them.
+                let ids = options.map(\.id).filter(model.ticked.contains)
+                Task { await model.answer(turn: turn, optionIds: ids) }
+            }
+            .buttonStyle(EmbelButtonStyle())
+            .disabled(model.ticked.isEmpty || model.working)
+            .padding([.horizontal, .top], Tokens.Space.s2)
+        }
+    }
+
+    private func sendReply() {
+        let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !model.working else { return }
+        replyFocused = false
+        Task {
+            // The box keeps the text when it could not be saved.
+            if await model.send(text: text), reply.trimmingCharacters(in: .whitespacesAndNewlines) == text {
+                reply = ""
+            }
         }
     }
 
@@ -113,7 +121,12 @@ struct BrandConversationView: View {
                     case .user(_, let text):
                         UserBubble(text: text)
                     case .turn(let turn):
-                        TurnView(turn: turn, isOpen: conversation.open?.turnId == turn.id, model: model)
+                        TurnView(
+                            turn: turn,
+                            open: conversation.open?.turnId == turn.id ? conversation.open : nil,
+                            canChoose: conversation.choiceTurnId == turn.id,
+                            model: model
+                        )
                     }
                 }
                 footer(conversation)
@@ -134,7 +147,7 @@ struct BrandConversationView: View {
         if conversation.open == nil {
             Note(text: conversation.stage == nil
                 ? "This brand’s conversation hasn’t started yet. Continue it in Embel on the web."
-                : "Strategy and personality are set. Next comes your brand’s name; naming from your iPhone is coming, so continue in Embel on the web for now.")
+                : "Strategy and personality are set. Next comes your brand’s name; naming from your iPhone is coming, so continue in Embel on the web for now. You can still ask Embel a question here.")
         }
     }
 }
@@ -142,8 +155,18 @@ struct BrandConversationView: View {
 /// One of Embel's turns: its progress, its reply, and its options.
 private struct TurnView: View {
     let turn: BrandConversation.Turn
-    let isOpen: Bool
+    /// Set when this is the turn that waits for Embel or for the person.
+    let open: BrandConversation.OpenTurn?
+    /// Its options can still be answered.
+    let canChoose: Bool
     let model: BrandConversationModel
+
+    private var isOpen: Bool { open != nil }
+    /// A typed reply is read by Embel, whatever the step: say that, not the step's own work.
+    private var workingText: String {
+        if open?.kind.hasSuffix("reformulate") == true { return "Reading your reply…" }
+        return Self.workingText[turn.stage] ?? "Embel is working…"
+    }
 
     private static let workingText = [
         "competitors": "Researching competitors. This usually takes a minute or two.",
@@ -159,7 +182,7 @@ private struct TurnView: View {
                 .foregroundStyle(Tokens.Palette.textMuted)
             switch turn.status {
             case .working:
-                Working(text: Self.workingText[turn.stage] ?? "Embel is working…")
+                Working(text: workingText)
             case .notStarted:
                 if isOpen {
                     if model.sending {
@@ -193,7 +216,7 @@ private struct TurnView: View {
             ForEach(options.filter { chosen.contains($0.id) }) { option in
                 OptionCard(option: option, selected: true)
             }
-        } else if isOpen, !options.isEmpty {
+        } else if canChoose, !options.isEmpty {
             let single = reply.selectionMode == "single"
             ForEach(options) { option in
                 Button {
@@ -208,7 +231,7 @@ private struct TurnView: View {
                     OptionCard(option: option, selected: model.ticked.contains(option.id))
                 }
                 .buttonStyle(.plain)
-                .disabled(model.sending)
+                .disabled(model.working)
                 .accessibilityAddTraits(model.ticked.contains(option.id) ? .isSelected : [])
             }
         }
@@ -340,5 +363,43 @@ enum JourneyStep: Int, CaseIterable {
         if stage == "complete" { return "Voice · Name" }
         let step = JourneyStep(stage: stage)
         return Self.parts[stage].map { "\(step.name) · \($0)" } ?? step.name
+    }
+}
+
+/// The brand's name and where it is in the journey, pinned at the top left of the page while the
+/// conversation scrolls under it. From iOS 18 it stands in for the bar's own title, which would
+/// otherwise show the name twice; earlier versions keep the bar's title and get the step line only.
+private struct BrandHeader: ViewModifier {
+    let name: String
+    let step: String
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .toolbar(removing: .title)
+                .safeAreaInset(edge: .top, spacing: 0) { lines(showName: true) }
+        } else {
+            content.safeAreaInset(edge: .top, spacing: 0) { lines(showName: false) }
+        }
+    }
+
+    private func lines(showName: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if showName {
+                Text(name)
+                    .font(.embelTitleSmall)
+                    .foregroundStyle(Tokens.Palette.text)
+                    .lineLimit(1)
+            }
+            Text(step)
+                .font(.embelSmall)
+                .foregroundStyle(Tokens.Palette.textMuted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Tokens.Space.s6)
+        .padding(.vertical, Tokens.Space.s2)
+        .background(Tokens.Palette.bgCanvas)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }

@@ -23,11 +23,15 @@ backend, and nothing in the backend was changed for it.
   with Embel, and the open question: choose competitors and audiences (tick, then Send at the bottom),
   then a positioning and a personality (one tap). Each answer asks Embel for the next step. The bar
   shows the journey step (1 to 4) and lists the four steps.
+- **Reply box**: at the bottom of a brand, type an answer in your own words or a question. The app
+  saves it, asks Embel to read it, and applies Embel's answer when it settles the step by itself
+  (`messages`, `advance` and `open.next` in the web app's `docs/iphone-app-access.md`). Opening a brand
+  never starts AI work by itself; only something you send or tap does.
 - **Library**: a tab that says Library is on the web for now.
 - **Sign out** from the Menu.
 
 Not here yet: project previews and progress in the Projects list, Library, Plans, Settings, a side-by-side
-layout for iPhone Duo's inner display, typing a free reply, changing an earlier answer, retrying a failed step, the Name step and
+layout for iPhone Duo's inner display, stopping Embel while it works, changing an earlier answer, retrying a failed step, the Name step and
 everything after it (Slogan, Identity, Assets), creating an account with email, password reset,
 Continue with Apple and switching workspace. Those stay on the web for now.
 

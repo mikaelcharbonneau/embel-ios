@@ -52,8 +52,12 @@ final class BrandConversationModel {
         phase = .loading
     }
 
-    /// Embel is working on the open turn.
-    var working: Bool { sending || conversation?.openTurn?.status == .working }
+    /// Turns whose reply was already applied here: at most one advance each, so a reply that
+    /// keeps asking to be applied cannot loop.
+    @ObservationIgnored private var advanced: Set<String> = []
+
+    /// A request is on its way or Embel is working on the open turn: nothing can be sent.
+    var working: Bool { sending || conversation?.open?.next == .wait }
 
     /// Loads the conversation and follows it while Embel works. Call again to retry after a failure.
     func run() async {
@@ -67,11 +71,11 @@ final class BrandConversationModel {
             if conversation == nil { phase = .loading }
             conversation = try await api.conversation(projectId: projectId)
             phase = .ready
-            if askWhenLoaded, conversation?.openTurn?.status == .notStarted {
-                await ask()
-            }
+            // A brand started here asks for its research; a brand opened from the list never
+            // starts AI work by itself.
+            let ask = askWhenLoaded
             askWhenLoaded = false
-            try await follow(api: api, projectId: projectId)
+            try await settle(api: api, projectId: projectId, mayAsk: ask)
         } catch is CancellationError {
             return
         } catch {
@@ -82,33 +86,43 @@ final class BrandConversationModel {
 
     /// Asks Embel for the open turn. One deliberate tap; the server's key keeps it to one run.
     func ask() async {
-        guard let api, let projectId, let open = conversation?.open, !sending else { return }
-        sending = true
-        actionError = nil
-        defer { sending = false }
-        do {
-            try await api.ask(projectId: projectId, turn: open)
-            conversation = try await api.conversation(projectId: projectId)
-        } catch is CancellationError {
-            return
-        } catch {
-            actionError = (error as? WebAPIError ?? .offline).message
-        }
+        await act { _, _ in }
     }
 
     /// Saves the person's choice, then asks Embel for the next step, as the website's Send does.
     func answer(turn: BrandConversation.Turn, optionIds: [String]) async {
-        guard let api, let projectId, let current = conversation, !sending, !optionIds.isEmpty else { return }
+        guard !optionIds.isEmpty else { return }
+        await act { [self] api, projectId in
+            guard let revision = conversation?.revision else { return }
+            conversation = try await api.answer(
+                projectId: projectId, turnId: turn.id, optionIds: optionIds, revision: revision
+            )
+            ticked = []
+        }
+    }
+
+    /// Saves a reply the person typed, then asks Embel to read it, as the website's reply box does.
+    /// Returns whether it was saved, so the box keeps the text when it was not.
+    @discardableResult
+    func send(text: String) async -> Bool {
+        var saved = false
+        await act { [self] api, projectId in
+            guard let revision = conversation?.revision else { return }
+            conversation = try await api.message(projectId: projectId, text: text, revision: revision)
+            saved = true
+        }
+        return saved
+    }
+
+    /// One thing the person asked for: the change itself, then whatever follows from it.
+    private func act(_ change: (EmbelWebAPI, String) async throws -> Void) async {
+        guard let api, let projectId, conversation != nil, !sending else { return }
         sending = true
         actionError = nil
         do {
-            conversation = try await api.answer(
-                projectId: projectId, turnId: turn.id, optionIds: optionIds, revision: current.revision
-            )
-            ticked = []
+            try await change(api, projectId)
             sending = false
-            if conversation?.openTurn?.status == .notStarted { await ask() }
-            try await follow(api: api, projectId: projectId)
+            try await settle(api: api, projectId: projectId, mayAsk: true)
         } catch is CancellationError {
             sending = false
         } catch WebAPIError.busy {
@@ -122,11 +136,29 @@ final class BrandConversationModel {
         }
     }
 
-    /// Reads the conversation every few seconds while Embel works, as the website does.
-    private func follow(api: EmbelWebAPI, projectId: String) async throws {
-        while conversation?.openTurn?.status == .working {
-            try await Task.sleep(for: .seconds(3))
-            conversation = try await api.conversation(projectId: projectId)
+    /// Carries the open turn as far as it goes without the person: waits while Embel works, applies
+    /// a reply that settles something by itself, and, only when the person's own action led here
+    /// (`mayAsk`), asks Embel for the turn that opens.
+    private func settle(api: EmbelWebAPI, projectId: String, mayAsk: Bool) async throws {
+        var asked: Set<String> = []
+        while let open = conversation?.open {
+            switch open.next {
+            case .wait:
+                // Read every few seconds while Embel works, as the website does.
+                try await Task.sleep(for: .seconds(3))
+                conversation = try await api.conversation(projectId: projectId)
+            case .advance:
+                guard advanced.insert(open.turnId).inserted, let revision = conversation?.revision else { return }
+                conversation = try await api.advance(projectId: projectId, turnId: open.turnId, revision: revision)
+            case .ask:
+                guard mayAsk, asked.insert(open.turnId).inserted else { return }
+                sending = true
+                defer { sending = false }
+                try await api.ask(projectId: projectId, turn: open)
+                conversation = try await api.conversation(projectId: projectId)
+            case .reply, .failed:
+                return
+            }
         }
     }
 }
