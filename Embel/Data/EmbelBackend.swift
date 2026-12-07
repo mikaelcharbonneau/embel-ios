@@ -133,11 +133,13 @@ final class EmbelBackend: Sendable {
             throw BackendError.unexpectedAnswer
         }
         let page = Array(rows.prefix(limit))
-        let names = await displayNames(for: page, in: workspace)
+        let details = await revisionDetails(for: page, in: workspace)
         let brands = page.map { row in
-            Brand(
+            let detail = details[row.id.lowercased()]
+            return Brand(
                 id: row.id,
-                name: names[row.id.lowercased()] ?? row.title,
+                name: detail?.name ?? row.title,
+                idea: detail?.idea,
                 createdAt: Timestamps.date(from: row.created_at),
                 cursor: BrandCursor(createdAt: row.created_at, id: row.id)
             )
@@ -147,8 +149,14 @@ final class EmbelBackend: Sendable {
 
     /// Each brand's visible name from its current saved revision. Names are display details only:
     /// if they cannot be read, the saved titles are shown instead.
-    private func displayNames(for rows: [ProjectRow], in workspace: Workspace) async -> [String: String] {
-        var names: [String: String] = [:]
+    /// The workspace's plan and the credits left this month (`public.get_credit_summary`, the read
+    /// the web app uses). `nil` when it cannot be read, so the app shows nothing rather than a guess.
+    func creditSummary(for workspace: Workspace) async -> CreditSummary? {
+        try? await client.rpc("get_credit_summary", params: ["p_workspace_id": workspace.id]).execute().value
+    }
+
+    private func revisionDetails(for rows: [ProjectRow], in workspace: Workspace) async -> [String: RevisionDetail] {
+        var details: [String: RevisionDetail] = [:]
         let chunkSize = 25 // Keeps each request address short.
         for start in stride(from: 0, to: rows.count, by: chunkSize) {
             let chunk = rows[start..<min(start + chunkSize, rows.count)]
@@ -156,7 +164,7 @@ final class EmbelBackend: Sendable {
                 .map { "and(project_id.eq.\($0.id),revision.eq.\($0.current_revision))" }
                 .joined(separator: ",")
             let found: [RevisionNameRow]? = try? await client.from("project_revisions")
-                .select("project_id,owner_id,revision,selected_name:context->>selectedName,display_name:context->>displayName")
+                .select("project_id,owner_id,revision,selected_name:context->>selectedName,display_name:context->>displayName,description:context->>description")
                 .eq("owner_id", value: workspace.id)
                 .or(filter)
                 .limit(chunk.count)
@@ -166,10 +174,13 @@ final class EmbelBackend: Sendable {
                 let name = [row.display_name, row.selected_name]
                     .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                     .first { !$0.isEmpty }
-                if let name { names[row.project_id.lowercased()] = name }
+                let idea = row.description?.trimmingCharacters(in: .whitespacesAndNewlines)
+                details[row.project_id.lowercased()] = RevisionDetail(
+                    name: name, idea: idea?.isEmpty == false ? idea : nil
+                )
             }
         }
-        return names
+        return details
     }
 }
 
@@ -216,4 +227,11 @@ private struct RevisionNameRow: Decodable {
     let revision: Int
     let selected_name: String?
     let display_name: String?
+    let description: String?
+}
+
+/// What a brand's current revision adds to its row: the name people see, and the idea.
+private struct RevisionDetail {
+    let name: String?
+    let idea: String?
 }

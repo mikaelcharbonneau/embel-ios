@@ -75,6 +75,70 @@ struct EmbelField<Content: View>: View {
     }
 }
 
+/// The prompt box: a growing text field with its Send button, on one bordered surface. Anything
+/// placed in `above` (choices to send, for example) sits on the same surface, over the field.
+struct EmbelComposer<Above: View>: View {
+    @Binding var text: String
+    let placeholder: String
+    let label: String
+    /// Send is off while the field is empty, and whenever this is false.
+    var enabled = true
+    var focused: FocusState<Bool>.Binding
+    var onSend: () -> Void
+    @ViewBuilder var above: Above
+
+    private var canSend: Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return enabled && !trimmed.isEmpty && trimmed.count <= 12_000
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            above
+            HStack(alignment: .bottom, spacing: Tokens.Space.s2) {
+                TextField(placeholder, text: $text, axis: .vertical)
+                    .lineLimit(1...6)
+                    .font(.embelBody)
+                    .foregroundStyle(Tokens.Palette.text)
+                    .focused(focused)
+                    .padding(.vertical, Tokens.Space.s3)
+                    .accessibilityLabel(label)
+                Button { if canSend { onSend() } } label: {
+                    Image(systemName: "arrow.up")
+                        .font(.embelLabel)
+                        .frame(width: 36, height: 36)
+                        .foregroundStyle(canSend ? Tokens.Palette.onAccent : Tokens.Palette.textMuted)
+                        .background(
+                            canSend ? Tokens.Palette.accent : Tokens.Palette.bgSunken,
+                            in: RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
+                        )
+                        .frame(width: Tokens.Size.control, height: Tokens.Size.control)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSend)
+                .accessibilityLabel("Send")
+            }
+            .padding(.leading, Tokens.Space.s4)
+            .padding(.trailing, Tokens.Space.s1)
+        }
+        .background(Tokens.Palette.bgPaper, in: shape)
+        .overlay(shape.strokeBorder(Tokens.Palette.borderControl, lineWidth: Tokens.Size.border))
+    }
+}
+
+extension EmbelComposer where Above == EmptyView {
+    init(
+        text: Binding<String>, placeholder: String, label: String, enabled: Bool = true,
+        focused: FocusState<Bool>.Binding, onSend: @escaping () -> Void
+    ) {
+        self.init(text: text, placeholder: placeholder, label: label, enabled: enabled, focused: focused, onSend: onSend) {
+            EmptyView()
+        }
+    }
+}
+
 /// An inline error message (`.form-error`).
 struct EmbelErrorMessage: View {
     let text: String

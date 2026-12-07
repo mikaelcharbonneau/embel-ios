@@ -41,6 +41,26 @@ final class EmbelWebAPI: Sendable {
         return answer.conversation
     }
 
+    /// Saves a reply the person typed (an answer in their own words, or a question) as the next
+    /// turn. It starts no AI work.
+    func message(projectId: String, text: String, revision: Int) async throws -> BrandConversation {
+        let body = MessageBody(text: text, expectedRevision: revision)
+        let answer: ConversationResponse = try await send(
+            "POST", "/api/app/brands/\(projectId)/messages", body: body
+        )
+        return answer.conversation
+    }
+
+    /// Applies Embel's reply to the open turn when it settles something by itself (an accepted
+    /// answer, or a redirect to another step). It starts no AI work.
+    func advance(projectId: String, turnId: String, revision: Int) async throws -> BrandConversation {
+        let body = AdvanceBody(turnId: turnId, expectedRevision: revision)
+        let answer: ConversationResponse = try await send(
+            "POST", "/api/app/brands/\(projectId)/advance", body: body
+        )
+        return answer.conversation
+    }
+
     // MARK: AI steps
 
     /// Asks Embel for the open turn, as the website's project page does. The server gives the key,
@@ -152,6 +172,16 @@ private struct StartGenerationBody: Encodable {
 private struct AnswerBody: Encodable {
     let turnId: String
     let optionIds: [String]
+    let expectedRevision: Int
+}
+
+private struct MessageBody: Encodable {
+    let text: String
+    let expectedRevision: Int
+}
+
+private struct AdvanceBody: Encodable {
+    let turnId: String
     let expectedRevision: Int
 }
 

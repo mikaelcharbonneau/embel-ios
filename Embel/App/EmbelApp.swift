@@ -35,8 +35,8 @@ struct RootView: View {
             case .signedOut:
                 SignInView()
             case .signedIn(let account):
-                BrandsView(account: account)
-                    // A different account starts with a fresh list.
+                AppShell(account: account)
+                    // A different account starts with fresh lists.
                     .id(account.email)
             }
         }

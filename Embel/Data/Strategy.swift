@@ -14,6 +14,9 @@ struct BrandConversation: Decodable, Hashable {
     /// The interview's open step, "complete" after the last one, or nil before it has started.
     let stage: String?
     let items: [Item]
+    /// The turn whose options the person can still answer, if any. A typed clarification after it
+    /// keeps that question answerable.
+    let choiceTurnId: String?
     let open: OpenTurn?
 
     /// The turn that waits for Embel or for the person, with what to send to ask Embel for it.
@@ -22,6 +25,21 @@ struct BrandConversation: Decodable, Hashable {
         let kind: String
         let inputRevision: Int
         let idempotencyKey: String
+        /// What the open turn needs now, as the server works it out.
+        let next: Next
+
+        enum Next: String, Decodable {
+            /// Start its run. One the person asked for, never by itself on opening a brand.
+            case ask
+            /// Embel is working on it.
+            case wait
+            /// Embel's reply settles something by itself; apply it.
+            case advance
+            /// It is the person's turn.
+            case reply
+            /// Its run did not finish.
+            case failed
+        }
     }
 
     enum Item: Decodable, Hashable, Identifiable {
@@ -60,9 +78,12 @@ struct BrandConversation: Decodable, Hashable {
         let chosenOptionIds: [String]?
     }
 
-    var openTurn: Turn? {
-        guard let open else { return nil }
-        for case .turn(let turn) in items where turn.id == open.turnId { return turn }
+    var openTurn: Turn? { turn(open?.turnId) }
+    var choiceTurn: Turn? { turn(choiceTurnId) }
+
+    private func turn(_ id: String?) -> Turn? {
+        guard let id else { return nil }
+        for case .turn(let turn) in items where turn.id == id { return turn }
         return nil
     }
 }
