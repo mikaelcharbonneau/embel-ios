@@ -162,7 +162,12 @@ struct WorkspaceSettingsView: View {
     private func membersSection(_ workspace: WorkspaceSummary) -> some View {
         SettingsSection(
             title: "Members",
-            hint: members.map { "\($0.seats.members + $0.seats.pending) of \($0.seats.limit) places used on the \($0.plan.name) plan, counting the owner and open invitations." }
+            hint: members.map { overview in
+                let used = overview.seats.members + overview.seats.pending
+                let pending = overview.seats.pending
+                return "\(used) of \(overview.seats.limit) \(overview.seats.limit == 1 ? "person" : "people") on the \(overview.plan.name) plan"
+                    + (pending > 0 ? ", including \(pending) pending \(pending == 1 ? "invitation" : "invitations")" : "")
+            }
         ) {
             if let members {
                 VStack(spacing: 0) {
@@ -198,7 +203,21 @@ struct WorkspaceSettingsView: View {
         }
     }
 
+    /// Why nobody can be invited right now, as the web's Members section says it.
+    private func planRoom(_ seats: WorkspaceMembers.Seats) -> String? {
+        if seats.members > seats.limit {
+            return "This workspace has more people than its plan includes. Nobody is removed, but you can’t invite anyone until it fits."
+        }
+        if seats.limit == 1 { return "Your plan is for one person. To invite people, choose a plan with more places." }
+        if seats.members + seats.pending >= seats.limit {
+            return "Every place on your plan is taken, counting pending invitations. Remove someone or cancel an invitation to invite someone else, or choose a plan with more places."
+        }
+        return nil
+    }
+
     @ViewBuilder private func invitations(_ members: WorkspaceMembers, workspace: WorkspaceSummary) -> some View {
+        let full = members.seats.members + members.seats.pending >= members.seats.limit
+        if let room = planRoom(members.seats) { SettingsNote(text: room) }
         if let pending = members.invitations, !pending.isEmpty {
             Text("Pending invitations").font(.embelLabel).foregroundStyle(Tokens.Palette.text)
             VStack(spacing: 0) {
@@ -226,10 +245,11 @@ struct WorkspaceSettingsView: View {
                 .autocorrectionDisabled()
                 .submitLabel(.send)
                 .onSubmit { Task { await invite(workspace) } }
+                .disabled(full)
         }
         Button("Send invitation") { Task { await invite(workspace) } }
             .buttonStyle(EmbelButtonStyle())
-            .disabled(inviteEmail.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(full || inviteEmail.trimmingCharacters(in: .whitespaces).isEmpty)
             .fixedSize()
         Text("Invite link").font(.embelLabel).foregroundStyle(Tokens.Palette.text).padding(.top, Tokens.Space.s2)
         SettingsNote(text: members.link.map { $0.expired ? "The last invite link expired on \(SettingsDates.day($0.expiresAt))." : "Anyone with the link can join until \(SettingsDates.day($0.expiresAt))." }
@@ -239,6 +259,7 @@ struct WorkspaceSettingsView: View {
                 if members.link == nil { Task { await makeLink(workspace) } } else { confirm = .newLink }
             }
             .buttonStyle(EmbelButtonStyle(variant: .secondary))
+            .disabled(full)
             .fixedSize()
             if let link = members.link, !link.expired {
                 Button("Turn off link") { confirm = .turnOffLink(link) }
