@@ -55,7 +55,8 @@ struct HomeView: View {
                 .containerRelativeFrame(.vertical, alignment: .center)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(Tokens.Palette.bgCanvas)
+            // Home alone has the tight white grid, as on the web app; it stays still while Home scrolls.
+            .background { WhiteGrid().ignoresSafeArea() }
             .safeAreaInset(edge: .bottom) { composer }
             .toolbar { MenuToolbarItem(shell: shell) }
             .navigationDestination(item: $started) { conversation in

@@ -6,7 +6,7 @@ import Observation
 @MainActor
 @Observable
 final class ShellModel {
-    enum Tab: Hashable { case home, projects, library }
+    enum Tab: Hashable { case home, projects, library, styles }
 
     var tab: Tab = .home
     /// The brand open in the Projects tab, if any.
@@ -42,7 +42,7 @@ final class ShellModel {
     @ObservationIgnored private var debugStartApplied = false
 
     /// Debug builds only: start on a given screen, for screenshots where nothing can tap.
-    /// `-EmbelDebugScreen projects|library|menu|brand|panel` as a launch argument (on iPad, `menu`
+    /// `-EmbelDebugScreen projects|library|styles|menu|brand|panel` as a launch argument (on iPad, `menu`
     /// opens the sidebar drawer and `panel` a brand with "the brand so far" showing).
     private func applyDebugStart() {
         guard !debugStartApplied else { return }
@@ -50,6 +50,7 @@ final class ShellModel {
         switch UserDefaults.standard.string(forKey: "EmbelDebugScreen") {
         case "projects": tab = .projects
         case "library": tab = .library
+        case "styles": tab = .styles
         case "menu": menuOpen = true
         case "brand", "panel": if let first = brands.brands.first { open(first) }
         default: break

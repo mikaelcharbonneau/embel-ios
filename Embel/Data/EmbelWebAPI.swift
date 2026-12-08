@@ -188,7 +188,38 @@ final class EmbelWebAPI: Sendable {
         return ["queued", "running"].contains(run.status)
     }
 
-    private func bytes(_ path: String, accept: String) async throws -> Data {
+    /// Sends raw bytes (an uploaded picture) and decodes the JSON answer.
+    func sendBytes<Answer: Decodable>(
+        _ method: String, _ path: String, data: Data, contentType: String, headers: [String: String] = [:]
+    ) async throws -> Answer {
+        guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
+        let (token, userId) = try await credentials()
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = 60
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        let (body, response): (Data, URLResponse)
+        do {
+            (body, response) = try await URLSession.shared.upload(for: request, from: data)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw WebAPIError.offline
+        }
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw WebAPIError.unexpectedAnswer }
+        guard (200..<300).contains(status) else {
+            let code = (try? JSONDecoder().decode(ErrorAnswer.self, from: body))?.error.code
+            throw WebAPIError(status: status, code: code)
+        }
+        guard let answer = try? JSONDecoder().decode(Answer.self, from: body) else { throw WebAPIError.unexpectedAnswer }
+        return answer
+    }
+
+    func bytes(_ path: String, accept: String) async throws -> Data {
         guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
         let (token, userId) = try await credentials()
         var request = URLRequest(url: url)
@@ -255,12 +286,12 @@ final class EmbelWebAPI: Sendable {
 
     // MARK: Transport
 
-    private struct Empty: Encodable {}
+    struct Empty: Encodable {}
 
     /// Sends a request and decodes its answer. A `signed` request (one that starts AI work) carries an
     /// App Attest assertion when the app can make one. If the server refuses it as unverified, it is
     /// sent once more with a fresh assertion, then once with a newly attested key.
-    private func send<Body: Encodable, Answer: Decodable>(
+    func send<Body: Encodable, Answer: Decodable>(
         _ method: String, _ path: String, body: Body?, signed: Bool = false, timeout: TimeInterval = 30
     ) async throws -> Answer {
         guard signed else { return try await sendOnce(method, path, body: body, signed: false, timeout: timeout) }
@@ -335,6 +366,8 @@ enum WebAPIError: Error, Equatable {
     case busy
     case unavailable
     case tooManyRequests
+    /// Today's limit for this kind of step is reached (`daily_limit`).
+    case dailyLimit
     case refused(String?)
     case offline
     case unexpectedAnswer
@@ -343,8 +376,9 @@ enum WebAPIError: Error, Equatable {
         switch status {
         case 401: self = .signedOut
         case 402: self = .outOfCredits
-        case 409: self = .busy
-        case 429: self = .tooManyRequests
+        // A style's own conflicts (`style_changed`, `style_full`) keep their code.
+        case 409: self = code?.hasPrefix("style_") == true ? .refused(code) : .busy
+        case 429: self = code == "daily_limit" ? .dailyLimit : .tooManyRequests
         case 503: self = .unavailable
         default: self = .refused(code)
         }
@@ -357,6 +391,7 @@ enum WebAPIError: Error, Equatable {
         case .busy: "Embel is already working on this step. Wait for it to finish, then try again."
         case .unavailable: "AI is unavailable right now. Your brand is saved; try again in a few minutes."
         case .tooManyRequests: "Too many requests at once. Wait a minute, then try again."
+        case .dailyLimit: "You’ve reached today’s limit for this step. Try again tomorrow. Your conversation is saved."
         case .refused: "Embel couldn’t accept this request. Your brand is saved; try again."
         case .offline: "Embel can’t be reached. Check your connection and try again."
         case .unexpectedAnswer: "Embel sent an answer this app doesn’t understand yet. Update the app, or try again."
@@ -364,7 +399,7 @@ enum WebAPIError: Error, Equatable {
     }
 }
 
-private struct ErrorAnswer: Decodable {
+struct ErrorAnswer: Decodable {
     struct Detail: Decodable { let code: String? }
     let error: Detail
 }

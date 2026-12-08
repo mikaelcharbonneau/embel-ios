@@ -52,6 +52,7 @@ struct PadSidebar: View {
                     sectionRow("Home", systemImage: "house", tab: .home)
                     sectionRow("Projects", systemImage: "folder", tab: .projects)
                     sectionRow("Library", systemImage: "books.vertical", tab: .library)
+                    sectionRow("Styles", systemImage: "paintpalette", tab: .styles)
                     if !collapsed { recent }
                 }
             }

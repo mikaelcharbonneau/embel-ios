@@ -130,6 +130,7 @@ struct PadShell: View {
             section(.home) { HomeView(shell: shell) }
             section(.projects) { ProjectsView(shell: shell) }
             section(.library) { LibraryView(shell: shell) }
+            section(.styles) { StylesView(shell: shell) }
         }
         .onChange(of: shell.tab, initial: true) { visited.insert(shell.tab) }
     }
