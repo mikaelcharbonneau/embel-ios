@@ -7,6 +7,7 @@ struct LibraryView: View {
     let shell: ShellModel
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(PadChrome.self) private var pad: PadChrome?
     @State private var model = LibraryModel()
     @State private var path: [LibraryEntry] = []
     @State private var selected: LibraryEntry?
@@ -48,9 +49,12 @@ struct LibraryView: View {
                 .searchable(text: $search, isPresented: $searching, prompt: "Search your library")
                 .toolbar {
                     MenuToolbarItem(shell: shell)
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { searching = true } label: {
-                            Label("Search your library", systemImage: "magnifyingglass")
+                    // Beside the iPad sidebar the bar shows the search field itself.
+                    if pad == nil {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button { searching = true } label: {
+                                Label("Search your library", systemImage: "magnifyingglass")
+                            }
                         }
                     }
                     ToolbarItem(placement: .primaryAction) { filterMenu }

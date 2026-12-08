@@ -8,6 +8,8 @@ struct BrandConversationView: View {
     var title: String = "New brand"
     @State private var reply = ""
     @FocusState private var replyFocused: Bool
+    /// Set beside the iPad sidebar.
+    @Environment(PadChrome.self) private var pad: PadChrome?
 
     var body: some View {
         panes
@@ -23,17 +25,27 @@ struct BrandConversationView: View {
                         }
                     }
                 } label: {
-                    Label("Step \(step.number) of \(JourneyStep.allCases.count)", systemImage: step.symbol)
+                    if pad != nil {
+                        // The iPad bar has room for the words.
+                        Text("Step \(step.number) of \(JourneyStep.allCases.count)")
+                    } else {
+                        Label("Step \(step.number) of \(JourneyStep.allCases.count)", systemImage: step.symbol)
+                    }
                 }
             }
         }
         .task { await model.run() }
+        // The iPad sidebar narrows to its icon rail while a brand is open.
+        .onAppear { pad?.brandOpened() }
+        .onDisappear { pad?.brandClosed() }
     }
 
     /// On a wide screen (iPhone Duo's inner display) the conversation sits beside the brand so far,
     /// and the system keeps both clear of the fold. On a phone-width screen it is the conversation alone.
     @ViewBuilder private var panes: some View {
-        if #available(iOS 27.1, *) {
+        if pad != nil {
+            PadBrandPanes { chat } panel: { BrandSoFarView(conversation: model.conversation) }
+        } else if #available(iOS 27.1, *) {
             ArrangementView {
                 chat
             } secondary: {

@@ -33,7 +33,15 @@ struct RootView: View {
                     message: "This build has no Supabase address or key. Add them to Config/Local.xcconfig and build again; the steps are in README.md."
                 )
             case .signedOut:
+                #if DEBUG
+                if ShellModel.debugSample {
+                    AppShell(account: Account(email: "sample@example.com"))
+                } else {
+                    SignInView()
+                }
+                #else
                 SignInView()
+                #endif
             case .signedIn(let account):
                 AppShell(account: account)
                     // A different account starts with fresh lists.
