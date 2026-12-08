@@ -1,3 +1,4 @@
+# To switch this on, move it to .github/workflows/build.yml (this session could not add workflow files).
 # Builds the app for the iPhone simulator on every pull request and on main, so a change that does
 # not compile is caught before it is merged. It needs no secrets: without Config/Local.xcconfig the
 # app builds and says on screen that it is not connected.
