@@ -57,6 +57,7 @@ struct HomeView: View {
             .navigationDestination(item: $started) { conversation in
                 BrandConversationView(model: conversation.model)
             }
+            .onChange(of: shell.newBrandRequests) { started = nil }
             .onChange(of: started) { _, now in
                 // Back from a brand started here: the lists should know it.
                 if now == nil { Task { await shell.reload(using: app.backend) } }

@@ -12,10 +12,20 @@ final class ShellModel {
     /// The brand open in the Projects tab, if any.
     var projectsPath: [Brand] = []
     var menuOpen = false
+    /// Counts New brand requests, so Home can leave a brand it started and show its prompt again.
+    private(set) var newBrandRequests = 0
     let brands = BrandsModel()
     private(set) var credits: CreditSummary?
 
     func reload(using backend: EmbelBackend?) async {
+        #if DEBUG
+        if Self.debugSample {
+            brands.loadSample()
+            credits = CreditSummary(planId: "pro", balance: 120)
+            applyDebugStart()
+            return
+        }
+        #endif
         await brands.reload(using: backend)
         guard let backend, let workspace = brands.workspace else { return }
         credits = await backend.creditSummary(for: workspace)
@@ -25,6 +35,10 @@ final class ShellModel {
     }
 
     #if DEBUG
+    /// Debug builds only: `-EmbelDebugSample YES` shows the signed-in app with made-up brands and
+    /// no account, for looking at layouts. Nothing in it can be saved or sent.
+    static var debugSample: Bool { UserDefaults.standard.bool(forKey: "EmbelDebugSample") }
+
     @ObservationIgnored private var debugStartApplied = false
 
     /// Debug builds only: start on a given screen, for screenshots where nothing can tap.
@@ -54,5 +68,6 @@ final class ShellModel {
         menuOpen = false
         projectsPath = []
         tab = .home
+        newBrandRequests += 1
     }
 }

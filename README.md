@@ -33,6 +33,7 @@ backend, and nothing in the backend was changed for it.
   see it at full size and save or share it. Pictures are read through the web app's private preview
   route and checked against the file's recorded hash before they are shown or shared.
 - **Sign out** from the Menu.
+- **iPad**: the same app with a sidebar instead of tabs (see "iPad" below).
 
 Not here yet: logo previews and progress in the Projects list, liking, saving and choosing files in
 Library and a file's earlier versions, Plans, Settings, stopping Embel while it works, changing an earlier answer, retrying a failed step, the Name step and
@@ -86,7 +87,8 @@ Embel/
   Data/                  EmbelBackend (every call to Supabase), the models and the configuration.
   Design/                Tokens.swift (Embel's design tokens) and shared controls.
   Features/SignIn/       The sign-in screen.
-  Features/Shell/        The tabs, the Menu page and what they share (ShellModel).
+  Features/Shell/        The tabs, the Menu page and what they share (ShellModel); the iPad
+                         sidebar (PadShell, PadSidebar).
   Features/Home/         Home and its prompt box.
   Features/Brands/       The Projects list.
   Features/Conversation/ The brand conversation (Strategy and personality for now).
@@ -111,8 +113,22 @@ Embel/
   two-column grid and a brand is an `ArrangementView` (iOS 27.1): the conversation beside "the brand so
   far" (the idea and the choices made at each step), arranged by the system; on the outer display it is
   the conversation alone. In Debug builds, the launch argument
-  `-EmbelDebugScreen projects|library|menu|brand` opens that screen directly, for screenshots. See Apple's
+  `-EmbelDebugScreen projects|library|menu|brand` opens that screen directly, for screenshots, and
+  `-EmbelDebugSample YES` shows the signed-in app with made-up brands and no account (nothing in it
+  can be saved or sent; a brand opened there says Embel can't be reached). See Apple's
   [Preparing your app for iPhone Duo](https://developer.apple.com/documentation/technologyoverviews/preparing-your-app-for-iphone-duo).
+
+- **iPad.** On iPad, `AppShell` shows `PadShell` instead of the tabs: a full-height sidebar on the
+  left (248 points: the Embel wordmark, the workspace, New brand, Home, Projects, Library, up to four
+  recent brands, the credits left and the account with Sign out) and the chosen section beside it,
+  using the same `HomeView`, `ProjectsView` and `LibraryView`. The button at the top of the sidebar
+  collapses it to a 68-point rail of icons. Opening a brand narrows it to the rail by itself, and the
+  conversation sits beside "the brand so far" with the step ("Step 2 of 4") in the bar; leaving the
+  brand puts the sidebar back as it was. Beside the sidebar there is no Menu button, Projects is a grid
+  that fills the width (three columns in landscape) and its bottom New brand button is left out. The
+  screens learn they are beside the sidebar from `PadChrome` in the environment, which is absent on
+  iPhone. In a window narrower than 900 points (portrait on most iPads, Slide Over, a small Split View)
+  the app falls back to the iPhone tabs. All four orientations are supported on iPad.
 
 ## Continue with Google
 
