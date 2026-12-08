@@ -82,7 +82,7 @@ struct ProjectsView: View {
             EmbelEmptyState(
                 systemImage: "sparkles",
                 title: "No projects yet",
-                message: "Describe your idea and Embel starts by researching your competitors."
+                message: "Each brand you start is saved here. Describe your idea on Home to begin."
             ) {
                 Button("New brand") { shell.newBrand() }
                     .buttonStyle(EmbelButtonStyle())
