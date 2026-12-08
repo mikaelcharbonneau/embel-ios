@@ -47,26 +47,32 @@ struct BrandConversationView: View {
     }
 
     private var chat: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: Tokens.Space.s4) {
-                    content
-                    Color.clear.frame(height: 1).id("end")
+        // The page's visible height, so options pinned above the reply box can be kept to a share of it.
+        GeometryReader { page in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Tokens.Space.s4) {
+                        content
+                        Color.clear.frame(height: 1).id("end")
+                    }
+                    .padding(.horizontal, Tokens.Space.s6)
+                    .padding(.vertical, Tokens.Space.s3)
+                    .frame(maxWidth: 792, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, Tokens.Space.s6)
-                .padding(.vertical, Tokens.Space.s3)
-                .frame(maxWidth: 792, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(OpensAtLatest())
+                // Whenever the conversation changes (a message sent, Embel's reply arriving), bring the
+                // start of the newest part into view, so a long reply is read from its top.
+                .onChange(of: model.conversation) { _, conversation in
+                    guard let last = conversation?.items.last else { return }
+                    withAnimation { proxy.scrollTo(last.id, anchor: .top) }
+                }
             }
-            // Whenever the conversation changes (a message sent, Embel's reply arriving), bring the
-            // start of the newest part into view, so a long reply is read from its top.
-            .onChange(of: model.conversation) { _, conversation in
-                guard let last = conversation?.items.last else { return }
-                withAnimation { proxy.scrollTo(last.id, anchor: .top) }
+            .background(Tokens.Palette.bgCanvas)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                answerBar(optionsLimit: page.size.height * PinnedOptions.share)
             }
         }
-        .background(Tokens.Palette.bgCanvas)
-        .safeAreaInset(edge: .bottom, spacing: 0) { answerBar }
     }
 
     private var name: String { model.conversation?.title ?? title }
@@ -74,9 +80,11 @@ struct BrandConversationView: View {
 
     /// The reply box, at the bottom of the page for as long as the conversation has started. The
     /// choices ticked in a multiple-choice question are sent from the same surface, above the field.
-    @ViewBuilder private var answerBar: some View {
+    /// On a regular iPhone the open question's options sit here too, right above the reply box.
+    @ViewBuilder private func answerBar(optionsLimit: CGFloat) -> some View {
         if model.phase == .ready, let conversation = model.conversation, conversation.stage != nil {
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+                PinnedOptions(conversation: conversation, model: model, limit: optionsLimit)
                 if model.sending { Working(text: "Sending…") }
                 EmbelComposer(
                     text: $reply,
@@ -195,6 +203,8 @@ private struct TurnView: View {
     /// Earlier steps keep their label; the current one is named in the page's header.
     let showsStep: Bool
     let model: BrandConversationModel
+    /// On a regular iPhone the options still to answer sit above the reply box, not in the conversation.
+    @Environment(\.pinsOptions) private var pinsOptions
 
     private var isOpen: Bool { open != nil }
     /// A typed reply is read by Embel, whatever the step: say that, not the step's own work.
@@ -253,24 +263,71 @@ private struct TurnView: View {
             ForEach(options.filter { chosen.contains($0.id) }) { option in
                 OptionCard(option: option, selected: true)
             }
-        } else if canChoose, !options.isEmpty {
-            let single = reply.selectionMode == "single"
-            ForEach(options) { option in
-                Button {
-                    if single {
-                        Task { await model.answer(turn: turn, optionIds: [option.id]) }
-                    } else if model.ticked.contains(option.id) {
-                        model.ticked.remove(option.id)
-                    } else {
-                        model.ticked.insert(option.id)
-                    }
-                } label: {
-                    OptionCard(option: option, selected: model.ticked.contains(option.id))
+        } else if canChoose, !options.isEmpty, !pinsOptions {
+            OptionButtons(turn: turn, reply: reply, options: options, model: model)
+        }
+    }
+}
+
+/// The options of the question that waits for an answer: one tap answers a single-choice question,
+/// and a multiple-choice question ticks, then sends from the reply box.
+private struct OptionButtons: View {
+    let turn: BrandConversation.Turn
+    let reply: GuidedReply
+    let options: [GuidedOption]
+    let model: BrandConversationModel
+
+    var body: some View {
+        let single = reply.selectionMode == "single"
+        ForEach(options) { option in
+            Button {
+                if single {
+                    Task { await model.answer(turn: turn, optionIds: [option.id]) }
+                } else if model.ticked.contains(option.id) {
+                    model.ticked.remove(option.id)
+                } else {
+                    model.ticked.insert(option.id)
                 }
-                .buttonStyle(.plain)
-                .disabled(model.working)
-                .accessibilityAddTraits(model.ticked.contains(option.id) ? .isSelected : [])
+            } label: {
+                OptionCard(option: option, selected: model.ticked.contains(option.id))
             }
+            .buttonStyle(.plain)
+            .disabled(model.working)
+            .accessibilityAddTraits(model.ticked.contains(option.id) ? .isSelected : [])
+        }
+    }
+}
+
+/// The open question's options, pinned right above the reply box on a regular iPhone. A long list
+/// scrolls by itself, so the conversation and the reply box both stay on screen.
+private struct PinnedOptions: View {
+    /// The most of the page's height the options may take.
+    static let share: CGFloat = 0.4
+
+    let conversation: BrandConversation
+    let model: BrandConversationModel
+    let limit: CGFloat
+    @Environment(\.pinsOptions) private var pinsOptions
+
+    var body: some View {
+        if pinsOptions, let turn = conversation.choiceTurn, turn.chosenOptionIds == nil,
+           let reply = turn.reply, let options = reply.options, !options.isEmpty {
+            let list = VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+                OptionButtons(turn: turn, reply: reply, options: options, model: model)
+            }
+            // A line across the page, so the options read as part of the reply box, not the conversation.
+            Tokens.Palette.border
+                .frame(height: Tokens.Size.border)
+                .padding(.horizontal, -Tokens.Space.s6)
+                .padding(.top, -Tokens.Space.s2)
+            // As tall as its options when they fit, a scrolling list when they do not.
+            ViewThatFits(in: .vertical) {
+                list
+                ScrollView { list }
+            }
+            .frame(maxHeight: max(limit, Tokens.Size.control * 2))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(reply.question ?? "Options")
         }
     }
 }
@@ -403,40 +460,76 @@ enum JourneyStep: Int, CaseIterable {
     }
 }
 
-/// The brand's name and where it is in the journey, pinned at the top left of the page while the
-/// conversation scrolls under it. From iOS 18 it stands in for the bar's own title, which would
-/// otherwise show the name twice; earlier versions keep the bar's title and get the step line only.
+/// The brand's name and where it is in the journey. On a regular iPhone they sit in the top bar,
+/// between Back and the step menu, with the step in small text under the name. On iPhone Duo the
+/// system draws the bar's buttons down the side and there is no middle of the bar, so they are pinned
+/// at the top left of the page while the conversation scrolls under them.
 private struct BrandHeader: ViewModifier {
     let name: String
     let step: String
+    @State private var hinged = DeviceHingeState.found
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content
-                .toolbar(removing: .title)
-                .safeAreaInset(edge: .top, spacing: 0) { lines(showName: true) }
-        } else {
-            content.safeAreaInset(edge: .top, spacing: 0) { lines(showName: false) }
-        }
+        content
+            .toolbar {
+                if !hinged {
+                    ToolbarItem(placement: .principal) { lines(alignment: .center) }
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if hinged {
+                    lines(alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Tokens.Space.s6)
+                        .padding(.vertical, Tokens.Space.s2)
+                        .background(Tokens.Palette.bgCanvas)
+                }
+            }
+            // The pinned lines stand in for the bar's own title, which would show the name twice.
+            .modifier(BarTitleRemoved(active: hinged))
+            .environment(\.pinsOptions, !hinged)
+            .onHingeFound { hinged = $0 }
     }
 
-    private func lines(showName: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if showName {
-                Text(name)
-                    .font(.embelTitleSmall)
-                    .foregroundStyle(Tokens.Palette.text)
-                    .lineLimit(1)
-            }
+    private func lines(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 0) {
+            Text(name)
+                .font(.embelTitleSmall)
+                .foregroundStyle(Tokens.Palette.text)
             Text(step)
                 .font(.embelSmall)
                 .foregroundStyle(Tokens.Palette.textMuted)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Tokens.Space.s6)
-        .padding(.vertical, Tokens.Space.s2)
-        .background(Tokens.Palette.bgCanvas)
+        .lineLimit(1)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
+}
+
+private struct BarTitleRemoved: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.toolbar(removing: active ? .title : nil)
+        } else {
+            content
+        }
+    }
+}
+
+/// With the options pinned above the reply box, a brand opens on its latest part: the open
+/// question, right above its options. Elsewhere it opens at the top, as before.
+private struct OpensAtLatest: ViewModifier {
+    @Environment(\.pinsOptions) private var pinsOptions
+
+    func body(content: Content) -> some View {
+        content.defaultScrollAnchor(pinsOptions ? .bottom : nil)
+    }
+}
+
+private extension EnvironmentValues {
+    /// The open question's options are pinned above the reply box (a regular iPhone), not listed in
+    /// the conversation (iPhone Duo).
+    @Entry var pinsOptions = false
 }
