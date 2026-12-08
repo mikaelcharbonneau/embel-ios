@@ -9,9 +9,12 @@ final class EmbelWebAPI: Sendable {
 
     private let baseURL: URL
     private let credentials: Credentials
+    /// Signs the requests that start AI work with Apple App Attest (see `AppAttest.swift`).
+    private let attestor: AppAttestor
 
-    init(baseURL: URL, credentials: @escaping Credentials) {
+    init(baseURL: URL, attestor: AppAttestor = AppAttestor(), credentials: @escaping Credentials) {
         self.baseURL = baseURL
+        self.attestor = attestor
         self.credentials = credentials
     }
 
@@ -145,16 +148,55 @@ final class EmbelWebAPI: Sendable {
             input: .init(expectedRevision: turn.inputRevision)
         )
         let _: GenerationRunResponse = try await send(
-            "POST", "/api/projects/\(projectId)/generations", body: body
+            "POST", "/api/projects/\(projectId)/generations", body: body, signed: true
         )
+    }
+
+    // MARK: App Attest
+
+    /// A one-time challenge to attest a new App Attest key with. 503 (`unavailable`) while the server
+    /// has App Attest switched off.
+    private func attestChallenge() async throws -> String {
+        let answer: AttestChallengeResponse = try await send(
+            "POST", "/api/app/attest/challenge", body: Optional<Empty>.none
+        )
+        return answer.challenge
+    }
+
+    /// Registers a key Apple has just attested, for the signed-in account.
+    private func registerAttestedKey(keyId: String, attestation: Data, challenge: String) async throws {
+        let body = AttestKeyBody(keyId: keyId, attestation: attestation.base64EncodedString(), challenge: challenge)
+        let _: AttestKeyResponse = try await send("POST", "/api/app/attest/keys", body: body)
     }
 
     // MARK: Transport
 
     private struct Empty: Encodable {}
 
+    /// Sends a request and decodes its answer. A `signed` request (one that starts AI work) carries an
+    /// App Attest assertion when the app can make one. If the server refuses it as unverified, it is
+    /// sent once more with a fresh assertion, then once with a newly attested key.
     private func send<Body: Encodable, Answer: Decodable>(
-        _ method: String, _ path: String, body: Body?
+        _ method: String, _ path: String, body: Body?, signed: Bool = false
+    ) async throws -> Answer {
+        guard signed else { return try await sendOnce(method, path, body: body, signed: false) }
+        do {
+            return try await sendOnce(method, path, body: body, signed: true)
+        } catch WebAPIError.refused(.some("app_attest_required")) {
+            // Two requests signed at once can reach the server out of order; a fresh signature fixes that.
+        }
+        do {
+            return try await sendOnce(method, path, body: body, signed: true)
+        } catch WebAPIError.refused(.some("app_attest_required")) {
+            // The server doesn't know this key (a reinstall, or it was revoked): attest a new one.
+            let (_, userId) = try await credentials()
+            await attestor.forgetKey(for: userId)
+        }
+        return try await sendOnce(method, path, body: body, signed: true)
+    }
+
+    private func sendOnce<Body: Encodable, Answer: Decodable>(
+        _ method: String, _ path: String, body: Body?, signed: Bool
     ) async throws -> Answer {
         guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
         let (token, userId) = try await credentials()
@@ -167,6 +209,19 @@ final class EmbelWebAPI: Sendable {
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)
+        }
+        if signed {
+            let headers = await attestor.headers(
+                method: method,
+                path: url.absoluteURL.path(percentEncoded: true),
+                body: request.httpBody ?? Data(),
+                userId: userId,
+                challenge: { [self] in try await attestChallenge() },
+                register: { [self] keyId, attestation, challenge in
+                    try await registerAttestedKey(keyId: keyId, attestation: attestation, challenge: challenge)
+                }
+            )
+            for (name, value) in headers ?? [:] { request.setValue(value, forHTTPHeaderField: name) }
         }
         let (data, response): (Data, URLResponse)
         do {
@@ -258,6 +313,14 @@ private struct AdvanceBody: Encodable {
     let expectedRevision: Int
 }
 
+private struct AttestKeyBody: Encodable {
+    let keyId: String
+    let attestation: String
+    let challenge: String
+}
+
+private struct AttestChallengeResponse: Decodable { let challenge: String }
+private struct AttestKeyResponse: Decodable { let keyId: String }
 private struct ConversationResponse: Decodable { let conversation: BrandConversation }
 private struct StartedBrandResponse: Decodable { let project: StartedBrand }
 private struct GenerationRunResponse: Decodable { let run: GenerationRun }
