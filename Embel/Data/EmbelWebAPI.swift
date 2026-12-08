@@ -314,6 +314,44 @@ final class EmbelWebAPI: Sendable {
         )
     }
 
+    // MARK: Apple In-App Purchase
+
+    /// Sends a verified App Store transaction to the server, which checks Apple's signature and gives
+    /// the workspace its plan. Throws `AppleTransactionFailure`, whose `definite` says whether the
+    /// transaction may be finished (the server answered for good) or must stay for a retry.
+    func recordAppleTransaction(_ signedTransaction: String, workspaceId: String) async throws -> BillingSummary {
+        guard let url = URL(string: "/api/billing/apple/transactions", relativeTo: baseURL) else {
+            throw AppleTransactionFailure(status: nil, code: nil)
+        }
+        let (token, userId) = try await credentials()
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
+        request.setValue(workspaceId.lowercased(), forHTTPHeaderField: "X-Embel-Workspace")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(AppleTransactionBody(signedTransaction: signedTransaction))
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw AppleTransactionFailure(status: nil, code: nil)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode
+        guard let status, (200..<300).contains(status) else {
+            let code = (try? JSONDecoder().decode(ErrorAnswer.self, from: data))?.error.code
+            throw AppleTransactionFailure(status: status, code: code)
+        }
+        guard let answer = try? JSONDecoder().decode(AppleBillingAnswer.self, from: data) else {
+            throw AppleTransactionFailure(status: nil, code: nil)
+        }
+        return answer.billing
+    }
+
     // MARK: Transport
 
     struct Empty: Encodable {}
@@ -440,11 +478,41 @@ enum WebAPIError: Error, Equatable {
     }
 }
 
+/// Why the server didn't record an App Store transaction.
+struct AppleTransactionFailure: Error, Equatable {
+    /// The HTTP status, or nil when no answer arrived.
+    let status: Int?
+    let code: String?
+
+    /// The server answered for good (a 4xx other than sign-in and rate limits): the transaction can be
+    /// finished. Otherwise it stays unfinished, and StoreKit offers it again for a retry.
+    var definite: Bool {
+        guard let status, (400..<500).contains(status) else { return false }
+        return ![401, 408, 429].contains(status)
+    }
+
+    var message: String {
+        switch code {
+        case "workspace_owner_required": return "Only the workspace owner can change the plan."
+        case "billing_active_stripe":
+            return "This workspace already pays for its plan on the Embel website. Manage it there."
+        case "apple_other_workspace":
+            return "Your Apple ID already pays for another Embel workspace. Change or cancel that plan in your iPhone’s Settings."
+        default: break
+        }
+        if status == 401 { return "Your session ended. Sign in again; your purchase is added to Embel after that." }
+        if definite { return "Embel couldn’t confirm this purchase with Apple. Tap Restore purchases to try again." }
+        return "Apple confirmed the purchase, but Embel couldn’t record it yet. Embel tries again by itself; you can also tap Restore purchases."
+    }
+}
+
 struct ErrorAnswer: Decodable {
     struct Detail: Decodable { let code: String? }
     let error: Detail
 }
 
+private struct AppleTransactionBody: Encodable { let signedTransaction: String }
+private struct AppleBillingAnswer: Decodable { let billing: BillingSummary }
 private struct DeleteAccountBody: Encodable { let confirmEmail: String }
 private struct AccountDeleted: Decodable { let deleted: Bool }
 

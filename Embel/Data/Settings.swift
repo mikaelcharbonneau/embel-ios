@@ -123,6 +123,19 @@ struct BillingSummary: Decodable {
         let status: String
         let cancelAtPeriodEnd: Bool
         let currentPeriodEnd: String
+        /// The plan this subscription changes to at its next renewal, when a switch is scheduled.
+        let pendingPlanId: String?
+        /// For a plan paid through Apple: the subscription's first transaction and its product.
+        let appleOriginalTransactionId: String?
+        let appleProductId: String?
+    }
+
+    /// A plan on sale, with this workspace's numbers.
+    struct PlanInfo: Decodable, Hashable {
+        let id: String
+        let name: String
+        let monthlyCredits: Int
+        let maxMembers: Int?
     }
 
     struct BillingWorkspace: Decodable {
@@ -137,6 +150,9 @@ struct BillingSummary: Decodable {
     let periodEnd: String
     let subscription: Subscription?
     let workspace: BillingWorkspace?
+    let plans: [PlanInfo]?
+    /// Who takes the payment: "stripe" (the website), "apple" (In-App Purchase), or nil without a paid plan.
+    let store: String?
 
     var currentPlanId: String { subscription?.planId ?? planId }
     var planName: String {
