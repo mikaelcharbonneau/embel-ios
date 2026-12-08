@@ -11,4 +11,10 @@ SUPABASE_PUBLISHABLE_KEY =
 // The web app whose API the app calls (no "https://": an xcconfig reads "//" as a comment).
 EMBEL_WEB_HOST = www.embel.xyz
 
+// Sign in with Apple. The App Store requires it beside Continue with Google (guideline 4.8). It needs
+// the capability on the App ID, which a free Personal Team cannot have: to install on your own iPhone
+// with a free team, set both to empty in Local.xcconfig (EMBEL_APPLE_SIGN_IN = and EMBEL_ENTITLEMENTS =).
+EMBEL_APPLE_SIGN_IN = YES
+EMBEL_ENTITLEMENTS = Config/Embel.entitlements
+
 #include? "Local.xcconfig"

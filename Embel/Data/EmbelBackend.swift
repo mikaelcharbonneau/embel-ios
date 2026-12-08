@@ -44,9 +44,9 @@ final class EmbelBackend: Sendable {
         return session.user.email ?? email
     }
 
-    /// Whether Continue with Google is switched on in the Supabase project, read from its public
-    /// settings as the web app does. Uncertain means no: the button is then not shown.
-    func isGoogleEnabled() async -> Bool {
+    /// The sign-in services switched on in the Supabase project ("google", "apple"), read from its
+    /// public settings as the web app does. Uncertain means none: their buttons are then not shown.
+    func enabledProviders() async -> Set<String> {
         var request = URLRequest(url: configuration.supabaseURL.appendingPathComponent("auth/v1/settings"))
         request.setValue(configuration.publishableKey, forHTTPHeaderField: "apikey")
         request.timeoutInterval = 5
@@ -54,8 +54,35 @@ final class EmbelBackend: Sendable {
             let (data, response) = try? await URLSession.shared.data(for: request),
             (response as? HTTPURLResponse)?.statusCode == 200,
             let settings = try? JSONDecoder().decode(AuthSettings.self, from: data)
-        else { return false }
-        return settings.external["google"] == true
+        else { return [] }
+        return Set(settings.external.filter { $0.value }.keys)
+    }
+
+    /// Whether this build may offer Sign in with Apple at all (the capability is in the build).
+    var appleSignInAvailable: Bool { configuration.appleSignIn }
+
+    /// Finishes Sign in with Apple: Supabase checks the token Apple gave the app. `nonce` is the
+    /// unhashed value whose SHA-256 went to Apple, so a token made for another request is refused.
+    func signInWithApple(idToken: String, nonce: String, fullName: String?) async throws -> String {
+        let session = try await client.auth.signInWithIdToken(
+            credentials: OpenIDConnectCredentials(provider: .apple, idToken: idToken, nonce: nonce)
+        )
+        guard session.user.emailConfirmedAt != nil else {
+            try? await client.auth.signOut(scope: .local)
+            throw BackendError.emailNotConfirmed
+        }
+        // Apple gives the name only the first time, and never inside the token.
+        if let fullName, !fullName.isEmpty {
+            _ = try? await client.auth.update(user: UserAttributes(data: ["full_name": .string(fullName)]))
+        }
+        return session.user.email ?? ""
+    }
+
+    /// Permanently deletes the signed-in account on the server (the web app's own deletion), then
+    /// forgets the session on this device.
+    func deleteAccount(email: String) async throws {
+        try await webAPI.deleteAccount(confirmEmail: email)
+        try? await client.auth.signOut(scope: .local)
     }
 
     /// Opens Google's sign-in page in the system's sign-in sheet and finishes the session when it

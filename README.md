@@ -76,6 +76,32 @@ xcodebuild -project Embel.xcodeproj -scheme Embel \
   -destination 'generic/platform=iOS Simulator' build
 ```
 
+## Before submitting to the App Store
+
+Done in the app: Delete account (Menu, or the account menu on iPad), Sign in with Apple beside Google,
+a privacy manifest (`Embel/PrivacyInfo.xcprivacy`), the Photos permission text, the export-compliance
+answer (`ITSAppUsesNonExemptEncryption` = NO), a launch screen, and Terms, Privacy and Help links on Sign in.
+
+Still to do outside the code:
+
+1. **Apple Developer Program** (paid): a free Personal Team cannot submit, or sign Sign in with Apple.
+   Until then, set `EMBEL_APPLE_SIGN_IN =` and `EMBEL_ENTITLEMENTS =` in `Local.xcconfig` to install
+   on your own iPhone.
+2. **Bundle id**: register `com.embel.ios` (or your own) with the Sign in with Apple capability.
+3. **Supabase**: Authentication, Sign In / Providers, Apple: switch it on and add the bundle id under
+   Client IDs (no secret key is needed for the app alone). Add `embel://auth-callback` to the
+   Redirect URLs for Google.
+4. **App Attest**: the web app lets signed-in app requests skip the bot check; replace that with App
+   Attest before the app is public (web app `docs/iphone-app-access.md`).
+5. **App Store Connect**: screenshots (6.9" iPhone, 13" iPad), description, support and privacy
+   policy addresses (`https://www.embel.xyz/help`, `/privacy`), the App Privacy answers (email, user
+   id and your brand content, linked to you, for app functionality, no tracking, matching the
+   manifest), a review account with credits, and age rating.
+6. **Build check**: move `ci/build.yml` to `.github/workflows/build.yml` to build every pull request
+   on GitHub's Xcode 27 machines. Commit `Package.resolved` from your first local build
+   (`Embel.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`) so every build
+   uses the same supabase-swift.
+
 ## How it is put together
 
 ```

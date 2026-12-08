@@ -18,6 +18,7 @@ struct PadSidebar: View {
     let chrome: PadChrome
     var presentation: Presentation = .inline
     @Environment(AppModel.self) private var app
+    @State private var deletingAccount = false
 
     private static let fullWidth: CGFloat = 248
     private static let railWidth: CGFloat = 68
@@ -209,6 +210,9 @@ struct PadSidebar: View {
                 Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") {
                     Task { await app.signOut() }
                 }
+                Button("Delete account", systemImage: "trash", role: .destructive) {
+                    deletingAccount = true
+                }
             }
         } label: {
             HStack(spacing: Tokens.Space.s3) {
@@ -231,6 +235,7 @@ struct PadSidebar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Account: \(account.email)")
+        .fullScreenCover(isPresented: $deletingAccount) { DeleteAccountView(account: account) }
     }
 
     /// A name's first letter on a small square, standing in for a picture.
