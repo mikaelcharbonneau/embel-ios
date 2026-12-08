@@ -179,6 +179,24 @@ Authentication, URL Configuration, and add `embel://auth-callback` under Redirec
 Supabase sends the person to the website instead and the app's sign-in does not finish. As on the
 web, someone signing in with Google for the first time gets a new Embel account.
 
+## App Attest (proving requests come from this app)
+
+The website protects the requests that start AI work with BotID, which an app can't pass. Instead the app
+signs them with Apple App Attest (`Embel/Data/AppAttest.swift`): once per account on each install it makes a
+key in the Secure Enclave, asks the server for a one-time challenge, has Apple attest the key and registers
+it (`POST /api/app/attest/challenge`, then `/api/app/attest/keys`). Each request to
+`/api/projects/{id}/generations` then carries `X-Embel-Attest-Key` and `X-Embel-Attest-Assertion`.
+
+- The server decides what it requires (`EMBEL_APP_ATTEST`: `off`, `report` or `enforce`; see
+  docs/iphone-app-access.md in the web app). While it is `off` the app sends requests unsigned, as before.
+- App Attest doesn't work in the Simulator; there the app sends requests unsigned. Try it on the iPhone.
+- No entitlement is set, so builds run from Xcode use App Attest's development environment and App Store
+  builds its production one. The server accepts development keys only with
+  `EMBEL_APP_ATTEST_ALLOW_DEVELOPMENT=true`, and needs the App ID `TEAMID.com.embel.ios` (your team's id)
+  in `EMBEL_APP_ATTEST_APP_IDS`.
+- App Attest needs a paid Apple Developer Program team. A free Personal Team build may be refused by
+  Apple; the app then just sends requests unsigned.
+
 ## Things to know
 
 - **CAPTCHA.** The web app has a Turnstile check on sign-in that is off until it is keyed
