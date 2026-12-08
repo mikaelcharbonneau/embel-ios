@@ -40,8 +40,8 @@ struct ProjectsView: View {
                 .navigationTitle("Projects")
                 .toolbar {
                     MenuToolbarItem(shell: shell)
-                    // A button, so search has a place in the vertical bar on iPhone Duo. Beside the
-                    // iPad sidebar the bar shows the search field itself.
+                    // A button, so search has a place in the vertical bar on iPhone Duo. On iPad the
+                    // system gives search its own place in the bar, and a second button would double it.
                     if pad == nil {
                         ToolbarItem(placement: .primaryAction) {
                             Button { searching = true } label: {
@@ -119,8 +119,8 @@ struct ProjectsView: View {
         .refreshable { await shell.reload(using: app.backend) }
         .safeAreaInset(edge: .bottom) {
             // In the same columns as the cards, so on a wide screen the button stays on one side of the fold.
-            // The iPad sidebar has its own New brand button.
-            if pad == nil {
+            // The iPad sidebar has its own New brand button; in a phone-width window it is put away.
+            if pad == nil || pad?.layout == .drawer {
                 LazyVGrid(columns: columns) {
                     Button { shell.newBrand() } label: {
                         Label("New brand", systemImage: "plus")

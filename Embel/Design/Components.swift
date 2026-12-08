@@ -84,6 +84,10 @@ struct EmbelComposer<Above: View>: View {
     /// Send is off while the field is empty, and whenever this is false.
     var enabled = true
     var focused: FocusState<Bool>.Binding
+    /// Shows the "Add from your Library" button before the field when set.
+    var onAttach: (() -> Void)? = nil
+    /// The attach button is off, for example when the box is full.
+    var attachEnabled = true
     var onSend: () -> Void
     @ViewBuilder var above: Above
 
@@ -97,6 +101,18 @@ struct EmbelComposer<Above: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             above
             HStack(alignment: .bottom, spacing: Tokens.Space.s2) {
+                if let onAttach {
+                    Button(action: onAttach) {
+                        Image(systemName: "photo.on.rectangle")
+                            .font(.embelLabel)
+                            .foregroundStyle(enabled && attachEnabled ? Tokens.Palette.text : Tokens.Palette.textDisabled)
+                            .frame(width: Tokens.Size.control, height: Tokens.Size.control)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!enabled || !attachEnabled)
+                    .accessibilityLabel("Add from your Library")
+                }
                 TextField(placeholder, text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .font(.embelBody)
@@ -120,7 +136,7 @@ struct EmbelComposer<Above: View>: View {
                 .disabled(!canSend)
                 .accessibilityLabel("Send")
             }
-            .padding(.leading, Tokens.Space.s4)
+            .padding(.leading, onAttach == nil ? Tokens.Space.s4 : Tokens.Space.s1)
             .padding(.trailing, Tokens.Space.s1)
         }
         .background(Tokens.Palette.bgPaper, in: shape)
@@ -136,6 +152,94 @@ extension EmbelComposer where Above == EmptyView {
         self.init(text: text, placeholder: placeholder, label: label, enabled: enabled, focused: focused, onSend: onSend) {
             EmptyView()
         }
+    }
+}
+
+/// A titled group of rows on one paper surface, with hairlines between the rows: Embel's flat take
+/// on an inset grouped list. Rows are `EmbelGroupRow`s or anything 44 points tall, with an
+/// `EmbelGroupDivider` between each two (written out, as the app still supports iOS 17).
+struct EmbelGroup<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        VStack(alignment: .leading, spacing: Tokens.Space.s2) {
+            Text(title)
+                .font(.embelSmall)
+                .foregroundStyle(Tokens.Palette.textMuted)
+                .padding(.horizontal, Tokens.Space.s4)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) { content }
+                .background(Tokens.Palette.bgPaper, in: shape)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Tokens.Palette.border, lineWidth: Tokens.Size.border))
+        }
+    }
+}
+
+/// A tappable row in an `EmbelGroup`: no chrome of its own, a sunken fill while pressed.
+struct EmbelRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Tokens.Palette.bgSunken : .clear)
+    }
+}
+
+/// The hairline between two rows of an `EmbelGroup`, inset to the rows' text.
+struct EmbelGroupDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Tokens.Palette.border)
+            .frame(height: Tokens.Size.border)
+            .padding(.leading, Tokens.Space.s4)
+            .accessibilityHidden(true)
+    }
+}
+
+/// One row of an `EmbelGroup`: a title, an optional line under it, an optional value on the right,
+/// and a chevron when tapping it goes somewhere.
+struct EmbelGroupRow: View {
+    enum Role { case normal, destructive }
+
+    let title: String
+    var subtitle: String?
+    var value: String?
+    var role: Role = .normal
+    var showsChevron = false
+
+    var body: some View {
+        HStack(spacing: Tokens.Space.s3) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.embelBody)
+                    .foregroundStyle(role == .destructive ? Tokens.Palette.textDanger : Tokens.Palette.text)
+                    .lineLimit(1)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.embelSmall)
+                        .foregroundStyle(Tokens.Palette.textMuted)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: Tokens.Space.s2)
+            if let value {
+                Text(value)
+                    .font(.embelSmall)
+                    .foregroundStyle(Tokens.Palette.textMuted)
+                    .lineLimit(1)
+            }
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.embelSmall.weight(.semibold))
+                    .foregroundStyle(Tokens.Palette.borderStrong)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, Tokens.Space.s4)
+        .padding(.vertical, Tokens.Space.s3)
+        .frame(minHeight: Tokens.Size.control)
+        .contentShape(Rectangle())
     }
 }
 

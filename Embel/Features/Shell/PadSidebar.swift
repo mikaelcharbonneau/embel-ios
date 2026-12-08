@@ -3,9 +3,20 @@ import SwiftUI
 /// The iPad sidebar: the Embel wordmark, the workspace, New brand, the three sections and recent
 /// brands, with the credits left and the account at the bottom. Collapsed, it is a rail of icons.
 struct PadSidebar: View {
+    /// How the sidebar is on screen.
+    enum Presentation {
+        /// Beside the section in a wide window: full or a rail, as the person left it.
+        case inline
+        /// Always the rail, in a window too narrow for the full sidebar; its button opens the drawer.
+        case rail
+        /// The full sidebar drawn over the section, closed by its button or by choosing something.
+        case drawer
+    }
+
     let account: Account
     let shell: ShellModel
     let chrome: PadChrome
+    var presentation: Presentation = .inline
     @Environment(AppModel.self) private var app
     @State private var deletingAccount = false
 
@@ -13,7 +24,18 @@ struct PadSidebar: View {
     private static let railWidth: CGFloat = 68
     private static let recentCount = 4
 
-    private var collapsed: Bool { chrome.collapsed }
+    private var collapsed: Bool {
+        switch presentation {
+        case .inline: chrome.collapsed
+        case .rail: true
+        case .drawer: false
+        }
+    }
+
+    /// In the drawer, choosing where to go puts the drawer away.
+    private func went() {
+        if presentation == .drawer { chrome.drawerOpen = false }
+    }
     private var controlShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
     }
@@ -56,6 +78,7 @@ struct PadSidebar: View {
         .ignoresSafeArea(.keyboard)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Sidebar")
+        .accessibilityAddTraits(presentation == .drawer ? .isModal : [])
     }
 
     // MARK: Parts
@@ -70,7 +93,13 @@ struct PadSidebar: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
             }
-            Button { chrome.collapsed.toggle() } label: {
+            Button {
+                switch presentation {
+                case .inline: chrome.collapsed.toggle()
+                case .rail: chrome.drawerOpen = true
+                case .drawer: chrome.drawerOpen = false
+                }
+            } label: {
                 Image(systemName: "sidebar.left")
                     .font(.embelBody)
                     .foregroundStyle(Tokens.Palette.textMuted)
@@ -78,7 +107,7 @@ struct PadSidebar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(collapsed ? "Expand sidebar" : "Collapse sidebar")
+            .accessibilityLabel(presentation == .drawer ? "Close sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar")
         }
     }
 
@@ -100,7 +129,7 @@ struct PadSidebar: View {
 
     @ViewBuilder private var newBrand: some View {
         if collapsed {
-            Button { shell.newBrand() } label: {
+            Button { shell.newBrand(); went() } label: {
                 Image(systemName: "plus")
                     .font(.embelLabel)
                     .foregroundStyle(Tokens.Palette.onAccent)
@@ -111,7 +140,7 @@ struct PadSidebar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("New brand")
         } else {
-            Button { shell.newBrand() } label: {
+            Button { shell.newBrand(); went() } label: {
                 Label("New brand", systemImage: "plus")
             }
             .buttonStyle(EmbelButtonStyle())
@@ -124,6 +153,7 @@ struct PadSidebar: View {
             // Choosing Projects from inside a brand returns to the list.
             if tab == .projects { shell.projectsPath = [] }
             shell.tab = tab
+            went()
         } label: {
             HStack(spacing: Tokens.Space.s3) {
                 Image(systemName: systemImage)
@@ -158,7 +188,7 @@ struct PadSidebar: View {
                 .accessibilityAddTraits(.isHeader)
             ForEach(brands) { brand in
                 let current = shell.tab == .projects && shell.projectsPath.first?.id == brand.id
-                Button { shell.open(brand) } label: {
+                Button { shell.open(brand); went() } label: {
                     Text(brand.name)
                         .font(.embelLabel)
                         .foregroundStyle(Tokens.Palette.text)
