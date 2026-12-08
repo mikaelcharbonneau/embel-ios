@@ -116,6 +116,78 @@ final class EmbelWebAPI: Sendable {
         return data
     }
 
+    // MARK: Attached files
+
+    /// Uploads one picture as an attached file and returns its id. The server checks the bytes
+    /// against the hash and reads the picture before accepting it; a retry with the same request
+    /// key returns the first upload.
+    func upload(_ picture: AttachedPicture) async throws -> String {
+        guard let url = URL(string: "/api/home/attachments", relativeTo: baseURL),
+              let name = picture.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+        else { throw WebAPIError.unexpectedAnswer }
+        let (token, userId) = try await credentials()
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(picture.mimeType, forHTTPHeaderField: "Content-Type")
+        request.setValue(name, forHTTPHeaderField: "X-Fluid-Attachment-Name")
+        request.setValue(picture.requestKey.uuidString.lowercased(), forHTTPHeaderField: "X-Fluid-Request-Key")
+        request.setValue(picture.contentHash, forHTTPHeaderField: "X-Fluid-Content-Hash")
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await URLSession.shared.upload(for: request, from: picture.data)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw WebAPIError.offline
+        }
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw WebAPIError.unexpectedAnswer }
+        guard (200..<300).contains(status) else {
+            let code = (try? JSONDecoder().decode(ErrorAnswer.self, from: data))?.error.code
+            throw WebAPIError(status: status, code: code)
+        }
+        guard let answer = try? JSONDecoder().decode(UploadedAttachmentResponse.self, from: data) else {
+            throw WebAPIError.unexpectedAnswer
+        }
+        return answer.attachment.id
+    }
+
+    /// Adds uploaded files to a brand. Repeating the call with the same files is harmless.
+    func attach(projectId: String, attachmentIds: [String]) async throws {
+        let _: BriefFilesResponse = try await send(
+            "POST", "/api/projects/\(projectId)/brief-files", body: AttachFilesBody(attachmentIds: attachmentIds)
+        )
+    }
+
+    /// How many files the brand already holds.
+    func attachedFileCount(projectId: String) async throws -> Int {
+        let answer: BriefFilesResponse = try await send(
+            "GET", "/api/projects/\(projectId)/brief-files", body: Optional<Empty>.none
+        )
+        return answer.files.count
+    }
+
+    /// Asks Embel to read the brand's files (no credits) and returns the run to follow.
+    func readAttachedFiles(projectId: String) async throws -> String {
+        let body = ReadFilesBody(kind: "brief.read_files", idempotencyKey: "brief-files-\(UUID().uuidString.lowercased())")
+        let answer: GenerationRunResponse = try await send(
+            "POST", "/api/projects/\(projectId)/generations", body: body, signed: true
+        )
+        return answer.run.id
+    }
+
+    /// Whether a reading is still under way.
+    func isReadingAttachedFiles(projectId: String, runId: String) async throws -> Bool {
+        let answer: GenerationRunsResponse = try await send(
+            "GET", "/api/projects/\(projectId)/generations?kind=brief.read_files", body: Optional<Empty>.none
+        )
+        guard let run = answer.runs.first(where: { $0.id == runId }) else { return false }
+        return ["queued", "running"].contains(run.status)
+    }
+
     private func bytes(_ path: String, accept: String) async throws -> Data {
         guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
         let (token, userId) = try await credentials()
@@ -321,6 +393,32 @@ private struct AttestKeyBody: Encodable {
 
 private struct AttestChallengeResponse: Decodable { let challenge: String }
 private struct AttestKeyResponse: Decodable { let keyId: String }
+
+private struct AttachFilesBody: Encodable { let attachmentIds: [String] }
+
+private struct ReadFilesBody: Encodable {
+    let kind: String
+    let idempotencyKey: String
+}
+
+private struct UploadedAttachmentResponse: Decodable {
+    struct Attachment: Decodable { let id: String }
+    let attachment: Attachment
+}
+
+private struct BriefFilesResponse: Decodable {
+    struct File: Decodable {}
+    let files: [File]
+}
+
+private struct GenerationRunsResponse: Decodable {
+    struct Run: Decodable {
+        let id: String
+        let status: String
+    }
+    let runs: [Run]
+}
+
 private struct ConversationResponse: Decodable { let conversation: BrandConversation }
 private struct StartedBrandResponse: Decodable { let project: StartedBrand }
 private struct GenerationRunResponse: Decodable { let run: GenerationRun }

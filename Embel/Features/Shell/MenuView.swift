@@ -9,6 +9,14 @@ struct MenuView: View {
 
     private static let recentCount = 5
 
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    /// One column on a phone-width screen, two on a wide one such as iPhone Duo's inner display, with
+    /// the same gutter as Projects so the gap between the columns falls on the fold.
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Tokens.Space.s4, alignment: .top), count: widthClass == .regular ? 2 : 1)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -16,43 +24,25 @@ struct MenuView: View {
                     Text("Embel")
                         .font(.largeTitle.weight(.medium))
                         .foregroundStyle(Tokens.Palette.text)
+                        .padding(.horizontal, Tokens.Space.s4)
                         .accessibilityAddTraits(.isHeader)
 
-                    if let workspace = shell.brands.workspace {
-                        section("Workspace") {
-                            row(workspace.name)
-                            if let credits = shell.credits {
-                                row(
-                                    credits.balance == 1 ? "1 credit left this month" : "\(credits.balance) credits left this month",
-                                    detail: "\(credits.planName) plan"
-                                )
+                    if widthClass == .regular {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: Tokens.Space.s6) {
+                            VStack(alignment: .leading, spacing: Tokens.Space.s6) {
+                                workspaceGroup
+                                accountGroup
                             }
+                            recentGroup
                         }
-                    }
-
-                    let recent = Array(shell.brands.brands.prefix(Self.recentCount))
-                    if !recent.isEmpty {
-                        section("Recent projects") {
-                            ForEach(recent) { brand in
-                                Button { shell.open(brand) } label: { row(brand.name, below: brand.idea) }
-                                    .buttonStyle(.plain)
-                            }
-                        }
-                    }
-
-                    section("Account") {
-                        row(account.email)
-                        Button {
-                            Task { await app.signOut() }
-                        } label: {
-                            row("Sign out")
-                        }
-                        .buttonStyle(.plain)
+                    } else {
+                        workspaceGroup
+                        recentGroup
+                        accountGroup
                     }
                 }
-                .padding(Tokens.Space.s6)
-                .frame(maxWidth: 640, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Tokens.Space.s4)
+                .padding(.vertical, Tokens.Space.s6)
             }
             .background(Tokens.Palette.bgCanvas)
             .toolbar {
@@ -70,38 +60,46 @@ struct MenuView: View {
         }
     }
 
-    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .font(.embelSmall)
-                .foregroundStyle(Tokens.Palette.textMuted)
-                .padding(.bottom, Tokens.Space.s1)
-            content()
+    @ViewBuilder private var workspaceGroup: some View {
+        if let workspace = shell.brands.workspace {
+            EmbelGroup(title: "Workspace") {
+                EmbelGroupRow(title: workspace.name)
+                if let credits = shell.credits {
+                    EmbelGroupDivider()
+                    EmbelGroupRow(
+                        title: credits.balance == 1 ? "1 credit left this month" : "\(credits.balance) credits left this month",
+                        value: "\(credits.planName) plan"
+                    )
+                }
+            }
         }
     }
 
-    private func row(_ text: String, detail: String? = nil, below: String? = nil) -> some View {
-        HStack(spacing: Tokens.Space.s3) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(text)
-                    .font(.embelBody)
-                    .foregroundStyle(Tokens.Palette.text)
-                    .lineLimit(1)
-                if let below {
-                    Text(below)
-                        .font(.embelSmall)
-                        .foregroundStyle(Tokens.Palette.textMuted)
-                        .lineLimit(1)
+    @ViewBuilder private var recentGroup: some View {
+        let recent = Array(shell.brands.brands.prefix(Self.recentCount))
+        if !recent.isEmpty {
+            EmbelGroup(title: "Recent projects") {
+                ForEach(Array(recent.enumerated()), id: \.element.id) { index, brand in
+                    if index > 0 { EmbelGroupDivider() }
+                    Button { shell.open(brand) } label: {
+                        EmbelGroupRow(title: brand.name, subtitle: brand.idea, showsChevron: true)
+                    }
+                    .buttonStyle(EmbelRowButtonStyle())
                 }
             }
-            Spacer(minLength: 0)
-            if let detail {
-                Text(detail)
-                    .font(.embelSmall)
-                    .foregroundStyle(Tokens.Palette.textMuted)
-            }
         }
-        .frame(minHeight: Tokens.Size.control)
-        .contentShape(Rectangle())
+    }
+
+    private var accountGroup: some View {
+        EmbelGroup(title: "Account") {
+            EmbelGroupRow(title: account.email)
+            EmbelGroupDivider()
+            Button {
+                Task { await app.signOut() }
+            } label: {
+                EmbelGroupRow(title: "Sign out", role: .destructive)
+            }
+            .buttonStyle(EmbelRowButtonStyle())
+        }
     }
 }

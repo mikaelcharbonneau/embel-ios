@@ -33,7 +33,7 @@ backend, and nothing in the backend was changed for it.
   see it at full size and save or share it. Pictures are read through the web app's private preview
   route and checked against the file's recorded hash before they are shown or shared.
 - **Sign out** from the Menu.
-- **iPad**: the same app with a sidebar instead of tabs (see "iPad" below).
+- **iPad**: the same app with a sidebar instead of tabs, in landscape, portrait and narrow windows (see "iPad" below).
 
 Not here yet: logo previews and progress in the Projects list, liking, saving and choosing files in
 Library and a file's earlier versions, Plans, Settings, stopping Embel while it works, changing an earlier answer, retrying a failed step, the Name step and
@@ -127,8 +127,20 @@ Embel/
   brand puts the sidebar back as it was. Beside the sidebar there is no Menu button, Projects is a grid
   that fills the width (three columns in landscape) and its bottom New brand button is left out. The
   screens learn they are beside the sidebar from `PadChrome` in the environment, which is absent on
-  iPhone. In a window narrower than 900 points (portrait on most iPads, Slide Over, a small Split View)
-  the app falls back to the iPhone tabs. All four orientations are supported on iPad.
+  iPhone. The sidebar follows the window's width (`PadChrome.Layout`), as the web app's does:
+  - **900 points and wider** (landscape): the layout above.
+  - **600 to 900 points** (portrait on most iPads, a large Split View): the sidebar is always the icon
+    rail. Its top button opens the full sidebar as a drawer over the section, which dims; tapping the
+    dimmed part, the button again, or anything in the drawer closes it. A brand's conversation has the
+    whole width, and a button in the bar opens "the brand so far" over its right side.
+  - **Under 600 points, or a compact width** (Slide Over, a small Split View): no rail. Each section's
+    bar starts with a Menu button that opens the same drawer, and Projects gets its bottom New brand
+    button back.
+
+  The sections are the same views in all three, so turning the iPad or resizing the window keeps the
+  place and anything typed. Search has one button everywhere (the system's). All four orientations
+  are supported on iPad. In Debug builds on iPad, `-EmbelDebugScreen menu` opens the drawer and
+  `-EmbelDebugScreen panel` opens a brand with its panel showing.
 
 ## Continue with Google
 

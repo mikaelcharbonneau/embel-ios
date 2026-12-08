@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The signed-in app. On iPhone and iPhone Duo it is three tabs with the Menu page; on iPad it is
-/// the sidebar (`PadShell`), which falls back to the same tabs when the window is narrow.
+/// the sidebar (`PadShell`) at every window size.
 struct AppShell: View {
     let account: Account
     @Environment(AppModel.self) private var app
@@ -14,12 +14,12 @@ struct AppShell: View {
                 PadShell(account: account, shell: shell)
             } else {
                 PhoneTabs(shell: shell)
+                    .fullScreenCover(isPresented: $shell.menuOpen) {
+                        MenuView(account: account, shell: shell)
+                    }
             }
         }
         .task { await shell.reload(using: app.backend) }
-        .fullScreenCover(isPresented: $shell.menuOpen) {
-            MenuView(account: account, shell: shell)
-        }
     }
 }
 
@@ -64,16 +64,20 @@ private struct TabLabel: View {
     }
 }
 
-/// The Menu button every tab starts its bar with. Beside the iPad sidebar there is none: the
-/// sidebar holds what the Menu page does.
+/// The Menu button every tab starts its bar with. On iPad the sidebar holds what the Menu page
+/// does, so there is a button only in a phone-width window, where it opens the sidebar as a drawer.
 struct MenuToolbarItem: ToolbarContent {
     let shell: ShellModel
     @Environment(PadChrome.self) private var pad: PadChrome?
 
+    private var shown: Bool { pad == nil || pad?.layout == .drawer }
+
     var body: some ToolbarContent {
-        if pad == nil {
+        if shown {
             ToolbarItem(placement: .topBarLeading) {
-                Button { shell.menuOpen = true } label: {
+                Button {
+                    if let pad { pad.drawerOpen = true } else { shell.menuOpen = true }
+                } label: {
                     Label("Menu", systemImage: "line.3.horizontal")
                 }
             }
