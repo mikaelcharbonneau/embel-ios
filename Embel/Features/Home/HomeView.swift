@@ -41,7 +41,7 @@ struct HomeView: View {
                     VStack(spacing: Tokens.Space.s2) {
                         ForEach(Self.examples, id: \.title) { example in
                             Button(example.title) { prompt = example.description }
-                            .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                                .buttonStyle(EmbelButtonStyle(variant: .secondary))
                         }
                     }
                     .frame(maxWidth: 300)
@@ -58,6 +58,7 @@ struct HomeView: View {
             .navigationDestination(item: $started) { conversation in
                 BrandConversationView(model: conversation.model)
             }
+            .onChange(of: shell.newBrandRequests) { started = nil }
             .onChange(of: started) { _, now in
                 // Back from a brand started here: the lists should know it.
                 if now == nil { Task { await shell.reload(using: app.backend) } }

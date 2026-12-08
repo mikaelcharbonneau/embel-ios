@@ -1,14 +1,35 @@
 import SwiftUI
 
-/// The signed-in app: three tabs, each with its own navigation, and the Menu page.
-///
-/// Everything in the bars is a standard tab or toolbar item with a title and a symbol, so on
-/// iPhone Duo the system can draw them down the side of the screen: the Menu button and the
-/// screen's own buttons at the top, the tabs at the bottom.
+/// The signed-in app. On iPhone and iPhone Duo it is three tabs with the Menu page; on iPad it is
+/// the sidebar (`PadShell`), which falls back to the same tabs when the window is narrow.
 struct AppShell: View {
     let account: Account
     @Environment(AppModel.self) private var app
     @State private var shell = ShellModel()
+
+    var body: some View {
+        @Bindable var shell = shell
+        Group {
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                PadShell(account: account, shell: shell)
+            } else {
+                PhoneTabs(shell: shell)
+            }
+        }
+        .task { await shell.reload(using: app.backend) }
+        .fullScreenCover(isPresented: $shell.menuOpen) {
+            MenuView(account: account, shell: shell)
+        }
+    }
+}
+
+/// Three tabs, each with its own navigation.
+///
+/// Everything in the bars is a standard tab or toolbar item with a title and a symbol, so on
+/// iPhone Duo the system can draw them down the side of the screen: the Menu button and the
+/// screen's own buttons at the top, the tabs at the bottom.
+struct PhoneTabs: View {
+    let shell: ShellModel
 
     var body: some View {
         @Bindable var shell = shell
@@ -22,10 +43,6 @@ struct AppShell: View {
             LibraryView(shell: shell)
                 .tabItem { TabLabel("Library", systemImage: "books.vertical") }
                 .tag(ShellModel.Tab.library)
-        }
-        .task { await shell.reload(using: app.backend) }
-        .fullScreenCover(isPresented: $shell.menuOpen) {
-            MenuView(account: account, shell: shell)
         }
     }
 }
@@ -47,14 +64,18 @@ private struct TabLabel: View {
     }
 }
 
-/// The Menu button every tab starts its bar with.
+/// The Menu button every tab starts its bar with. Beside the iPad sidebar there is none: the
+/// sidebar holds what the Menu page does.
 struct MenuToolbarItem: ToolbarContent {
     let shell: ShellModel
+    @Environment(PadChrome.self) private var pad: PadChrome?
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button { shell.menuOpen = true } label: {
-                Label("Menu", systemImage: "line.3.horizontal")
+        if pad == nil {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { shell.menuOpen = true } label: {
+                    Label("Menu", systemImage: "line.3.horizontal")
+                }
             }
         }
     }

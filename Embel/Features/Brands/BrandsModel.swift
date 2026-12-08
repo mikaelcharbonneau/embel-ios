@@ -21,6 +21,30 @@ final class BrandsModel {
 
     var hasMore: Bool { next != nil }
 
+    #if DEBUG
+    /// Debug builds only: made-up brands, for looking at layouts without an account.
+    func loadSample() {
+        let names: [(String, String)] = [
+            ("Harbor Coffee", "A neighborhood coffee shop serving carefully sourced coffee and simple seasonal food."),
+            ("Fern & Field", "An independent skincare studio offering thoughtful personal treatments."),
+            ("Margin", "An independent magazine about the people shaping everyday culture."),
+            ("Lantern Books", "A small bookshop with a reading room and evening events."),
+            ("Tidewater Cycles", "A bicycle repair shop and cafe by the river path."),
+            ("Northlight Studio", "A two-person architecture practice for small homes."),
+            ("Pilot Bakery", "A sourdough bakery that sells out by noon."),
+        ]
+        workspace = Workspace(id: "sample", name: "Sample Studio", role: "owner")
+        brands = names.enumerated().map { index, item in
+            Brand(
+                id: "sample-\(index)", name: item.0, idea: item.1,
+                createdAt: Date(timeIntervalSince1970: 1_796_000_000 - Double(index) * 86_400),
+                cursor: BrandCursor(createdAt: "", id: "sample-\(index)")
+            )
+        }
+        status = .loaded
+    }
+    #endif
+
     /// Reads the first page again. The list on screen is kept until the new one arrives.
     func reload(using backend: EmbelBackend?) async {
         guard let backend else { return }
