@@ -51,7 +51,6 @@ struct MenuView: View {
             .navigationDestination(isPresented: $shell.settingsOpen) {
                 SettingsView(account: account, shell: shell)
             }
-            .onDisappear { shell.settingsOpen = false }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { shell.menuOpen = false } label: {
@@ -65,6 +64,9 @@ struct MenuView: View {
                 }
             }
         }
+        // On the stack, not its first page: that page disappears whenever Settings is pushed over it,
+        // which would close Settings straight away. The stack itself goes only when the Menu closes.
+        .onDisappear { shell.settingsOpen = false }
     }
 
     @ViewBuilder private var workspaceGroup: some View {

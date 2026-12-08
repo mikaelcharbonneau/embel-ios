@@ -149,12 +149,24 @@ private struct AccountSettingsView: View {
                     }
                     EmbelGroupRow(title: "Email", value: profile?.email ?? account.email)
                         .padding(.horizontal, -Tokens.Space.s4)
-                    Picker("Time zone", selection: $values.timeZone) {
-                        ForEach(AccountProfile.timeZones, id: \.self) { Text($0.replacingOccurrences(of: "_", with: " ")).tag($0) }
+                    // Outside a Form a menu picker shows only its value, so each one carries its label.
+                    LabeledContent {
+                        Picker("Time zone", selection: $values.timeZone) {
+                            ForEach(AccountProfile.timeZones, id: \.self) { Text($0.replacingOccurrences(of: "_", with: " ")).tag($0) }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                    } label: {
+                        Text("Time zone").font(.embelBody).foregroundStyle(Tokens.Palette.text)
                     }
-                    Picker("Dates", selection: $values.dateFormat) {
-                        Text("Dec 8, 2026").tag("friendly")
-                        Text("2026-12-08").tag("iso")
+                    LabeledContent {
+                        Picker("Dates", selection: $values.dateFormat) {
+                            Text("Dec 8, 2026").tag("friendly")
+                            Text("2026-12-08").tag("iso")
+                        }
+                        .labelsHidden()
+                    } label: {
+                        Text("Dates").font(.embelBody).foregroundStyle(Tokens.Palette.text)
                     }
                     saveStatus
                 }
