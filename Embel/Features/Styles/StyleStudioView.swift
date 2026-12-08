@@ -23,7 +23,8 @@ struct StyleStudioView: View {
 
     private var title: String {
         if let opened = model.openedName { return "Edit \(model.built ? model.name : opened)" }
-        return "Create a custom style"
+        // Once built, the style's own name: shorter, so it fits beside Preview and Save style.
+        return model.step == .board ? "Create a custom style" : model.name
     }
 
     var body: some View {
