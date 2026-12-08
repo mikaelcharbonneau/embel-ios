@@ -84,6 +84,10 @@ struct EmbelComposer<Above: View>: View {
     /// Send is off while the field is empty, and whenever this is false.
     var enabled = true
     var focused: FocusState<Bool>.Binding
+    /// Shows the "Add from your Library" button before the field when set.
+    var onAttach: (() -> Void)? = nil
+    /// The attach button is off, for example when the box is full.
+    var attachEnabled = true
     var onSend: () -> Void
     @ViewBuilder var above: Above
 
@@ -97,6 +101,18 @@ struct EmbelComposer<Above: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             above
             HStack(alignment: .bottom, spacing: Tokens.Space.s2) {
+                if let onAttach {
+                    Button(action: onAttach) {
+                        Image(systemName: "photo.on.rectangle")
+                            .font(.embelLabel)
+                            .foregroundStyle(enabled && attachEnabled ? Tokens.Palette.text : Tokens.Palette.textDisabled)
+                            .frame(width: Tokens.Size.control, height: Tokens.Size.control)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!enabled || !attachEnabled)
+                    .accessibilityLabel("Add from your Library")
+                }
                 TextField(placeholder, text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .font(.embelBody)
@@ -120,7 +136,7 @@ struct EmbelComposer<Above: View>: View {
                 .disabled(!canSend)
                 .accessibilityLabel("Send")
             }
-            .padding(.leading, Tokens.Space.s4)
+            .padding(.leading, onAttach == nil ? Tokens.Space.s4 : Tokens.Space.s1)
             .padding(.trailing, Tokens.Space.s1)
         }
         .background(Tokens.Palette.bgPaper, in: shape)

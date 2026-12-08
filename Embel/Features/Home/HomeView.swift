@@ -7,6 +7,9 @@ struct HomeView: View {
     @Environment(AppModel.self) private var app
     @State private var prompt = ""
     @State private var started: StartedConversation?
+    /// Library pictures waiting to be sent with the prompt.
+    @State private var attached: [AttachedPicture] = []
+    @State private var choosingPictures = false
     @FocusState private var focused: Bool
 
     /// The web app's examples (`homeExamples`): the chip shows the title and fills the description.
@@ -72,8 +75,22 @@ struct HomeView: View {
             placeholder: "An idea you can’t stop thinking about…",
             label: "Describe your idea",
             focused: $focused,
+            onAttach: { choosingPictures = true },
+            attachEnabled: AttachmentLimits.room(held: attached) > 0,
             onSend: send
-        )
+        ) {
+            AttachmentChips(pictures: attached) { picture in attached.removeAll { $0.id == picture.id } }
+        }
+        .sheet(isPresented: $choosingPictures) {
+            LibraryPickerView(
+                room: AttachmentLimits.room(held: attached),
+                held: Set(attached.map(\.assetId)),
+                heldNames: Set(attached.map(\.name)),
+                names: Dictionary(shell.brands.brands.map { ($0.id.lowercased(), $0.name) }, uniquingKeysWith: { first, _ in first })
+            ) { pictures in
+                attached.append(contentsOf: pictures.prefix(AttachmentLimits.room(held: attached)))
+            }
+        }
         .frame(maxWidth: 640)
         .padding(.horizontal, Tokens.Space.s4)
         .padding(.bottom, Tokens.Space.s3)
@@ -84,8 +101,11 @@ struct HomeView: View {
         guard canSend, started == nil else { return }
         focused = false
         // One model per send: its request key keeps retries from making a second brand.
-        started = StartedConversation(model: BrandConversationModel(prompt: trimmed, api: app.backend?.webAPI))
+        started = StartedConversation(model: BrandConversationModel(
+            prompt: trimmed, attachments: attached, api: app.backend?.webAPI
+        ))
         prompt = ""
+        attached = []
     }
 }
 
