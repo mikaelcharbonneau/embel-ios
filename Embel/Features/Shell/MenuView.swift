@@ -19,6 +19,7 @@ struct MenuView: View {
     }
 
     var body: some View {
+        @Bindable var shell = shell
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.Space.s6) {
@@ -47,6 +48,10 @@ struct MenuView: View {
             }
             .background(Tokens.Palette.bgCanvas)
             .fullScreenCover(isPresented: $deletingAccount) { DeleteAccountView(account: account) }
+            .navigationDestination(isPresented: $shell.settingsOpen) {
+                SettingsView(account: account, shell: shell)
+            }
+            .onDisappear { shell.settingsOpen = false }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { shell.menuOpen = false } label: {
@@ -65,13 +70,19 @@ struct MenuView: View {
     @ViewBuilder private var workspaceGroup: some View {
         if let workspace = shell.brands.workspace {
             EmbelGroup(title: "Workspace") {
-                EmbelGroupRow(title: workspace.name)
+                Button { shell.openSettings(.workspace) } label: {
+                    EmbelGroupRow(title: workspace.name, subtitle: "Switch or manage workspaces", showsChevron: true)
+                }
+                .buttonStyle(EmbelRowButtonStyle())
                 if let credits = shell.credits {
                     EmbelGroupDivider()
-                    EmbelGroupRow(
-                        title: credits.balance == 1 ? "1 credit left this month" : "\(credits.balance) credits left this month",
-                        value: "\(credits.planName) plan"
-                    )
+                    Button { shell.openSettings(.workspace) } label: {
+                        EmbelGroupRow(
+                            title: credits.balance == 1 ? "1 credit left this month" : "\(credits.balance) credits left this month",
+                            value: "\(credits.planName) plan"
+                        )
+                    }
+                    .buttonStyle(EmbelRowButtonStyle())
                 }
             }
         }
@@ -95,6 +106,11 @@ struct MenuView: View {
     private var accountGroup: some View {
         EmbelGroup(title: "Account") {
             EmbelGroupRow(title: account.email)
+            EmbelGroupDivider()
+            Button { shell.openSettings(.account) } label: {
+                EmbelGroupRow(title: "Settings", showsChevron: true)
+            }
+            .buttonStyle(EmbelRowButtonStyle())
             EmbelGroupDivider()
             Button {
                 Task { await app.signOut() }

@@ -219,6 +219,36 @@ final class EmbelWebAPI: Sendable {
         return answer
     }
 
+    /// Sends a JSON body and returns the answer's raw bytes (a download such as the data export).
+    func sendForBytes<Body: Encodable>(
+        _ method: String, _ path: String, body: Body, accept: String, timeout: TimeInterval = 60
+    ) async throws -> Data {
+        guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
+        let (token, userId) = try await credentials()
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = timeout
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(body)
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw WebAPIError.offline
+        }
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw WebAPIError.unexpectedAnswer }
+        guard (200..<300).contains(status) else {
+            let code = (try? JSONDecoder().decode(ErrorAnswer.self, from: data))?.error.code
+            throw WebAPIError(status: status, code: code)
+        }
+        return data
+    }
+
     func bytes(_ path: String, accept: String) async throws -> Data {
         guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
         let (token, userId) = try await credentials()
@@ -376,12 +406,23 @@ enum WebAPIError: Error, Equatable {
         switch status {
         case 401: self = .signedOut
         case 402: self = .outOfCredits
-        // A style's own conflicts (`style_changed`, `style_full`) keep their code.
-        case 409: self = code?.hasPrefix("style_") == true ? .refused(code) : .busy
+        // Conflicts that say what to do (a style's, a workspace's) keep their code; the rest mean busy.
+        case 409: self = code.map { Self.namedConflicts.contains($0) || $0.hasPrefix("style_") } == true ? .refused(code) : .busy
         case 429: self = code == "daily_limit" ? .dailyLimit : .tooManyRequests
         case 503: self = .unavailable
         default: self = .refused(code)
         }
+    }
+
+    private static let namedConflicts: Set<String> = [
+        "workspace_full", "already_member", "owner_cannot_leave", "last_workspace", "workspace_limit",
+        "first_workspace", "workspace_unavailable", "transfer_owner_limit", "invitation_used",
+    ]
+
+    /// The server's code, when it gave one the app keeps.
+    var code: String? {
+        if case .refused(let code) = self { return code }
+        return nil
     }
 
     var message: String {

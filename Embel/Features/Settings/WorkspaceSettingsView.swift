@@ -1,0 +1,500 @@
+import SwiftUI
+
+/// Settings, Workspace: switch or create a workspace, its name, plan and credits, members and
+/// invitations, transfer and delete, with the web app's words and confirmations.
+struct WorkspaceSettingsView: View {
+    let account: Account
+    let shell: ShellModel
+    @Environment(AppModel.self) private var app
+    @State private var list: WorkspaceList?
+    @State private var members: WorkspaceMembers?
+    @State private var billing: BillingSummary?
+    @State private var candidates: [TransferCandidate] = []
+    @State private var loadFailed = false
+    @State private var problem: String?
+    @State private var busy = false
+    @State private var name = ""
+    @State private var nameNote: String?
+    @State private var inviteEmail = ""
+    @State private var inviteNote: String?
+    @State private var linkURL: URL?
+    @State private var creating = false
+    @State private var newName = ""
+    @State private var confirm: Confirm?
+    @State private var transferTo: String?
+
+    enum Confirm: Identifiable {
+        case remove(WorkspaceMember), leave, newLink, turnOffLink(InviteLink), transfer(TransferCandidate), delete
+
+        var id: String {
+            switch self {
+            case .remove(let member): "remove-\(member.id)"
+            case .leave: "leave"
+            case .newLink: "new-link"
+            case .turnOffLink: "turn-off-link"
+            case .transfer(let candidate): "transfer-\(candidate.id)"
+            case .delete: "delete"
+            }
+        }
+    }
+
+    private var api: EmbelWebAPI? { app.backend?.webAPI }
+    private var current: WorkspaceSummary? { list?.current }
+    private var isOwner: Bool { current?.isOwner == true }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Space.s6) {
+            if let problem { EmbelErrorMessage(text: problem) }
+            if loadFailed, list == nil {
+                EmbelErrorMessage(text: "Your workspaces couldn’t be loaded. Check your connection and try again.")
+                Button("Try again") { Task { await load() } }
+                    .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                    .fixedSize()
+            } else if let list, let current {
+                switcher(list)
+                nameSection(current)
+                planSection
+                membersSection(current)
+                if isOwner { ownerSections(current) }
+            } else {
+                ProgressView("Loading your workspace…")
+            }
+        }
+        .disabled(busy)
+        .task { await load() }
+        .alert("New workspace", isPresented: $creating) {
+            TextField("Workspace name", text: $newName)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") { Task { await create() } }
+        } message: {
+            Text("Brands, credits and a plan of their own. You can rename it later.")
+        }
+        .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible, presenting: confirm) { item in
+            Button(confirmAction(item), role: .destructive) { Task { await run(item) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { item in
+            Text(confirmBody(item))
+        }
+        .sheet(item: Binding(get: { linkURL.map(ExportedFile.init(url:)) }, set: { if $0 == nil { linkURL = nil } })) { file in
+            ShareSheet(items: [file.url])
+        }
+    }
+
+    // MARK: Sections
+
+    private func switcher(_ list: WorkspaceList) -> some View {
+        SettingsSection(title: "Your workspaces", hint: "Brands, credits and the plan belong to a workspace. Switching changes it on the website too.") {
+            VStack(spacing: 0) {
+                ForEach(Array(list.workspaces.enumerated()), id: \.element.id) { index, workspace in
+                    if index > 0 { EmbelGroupDivider() }
+                    let chosen = workspace.id.lowercased() == list.workspaceId.lowercased()
+                    Button { Task { await switchTo(workspace) } } label: {
+                        HStack {
+                            EmbelGroupRow(
+                                title: workspace.name,
+                                subtitle: "\(workspace.isOwner ? "Owner" : "Member") · \(workspace.memberCount == 1 ? "1 person" : "\(workspace.memberCount) people")"
+                            )
+                            if chosen {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(Tokens.Palette.text)
+                                    .padding(.trailing, Tokens.Space.s4)
+                            }
+                        }
+                    }
+                    .buttonStyle(EmbelRowButtonStyle())
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                    .disabled(chosen)
+                }
+            }
+            .padding(.horizontal, -Tokens.Space.s4)
+            Button {
+                newName = ""
+                creating = true
+            } label: { Label("New workspace", systemImage: "plus") }
+                .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                .fixedSize()
+        }
+    }
+
+    private func nameSection(_ workspace: WorkspaceSummary) -> some View {
+        SettingsSection(
+            title: "Workspace name",
+            hint: workspace.first ? "Your first workspace. It receives the Free plan’s monthly credits." : "Everyone in the workspace sees this name."
+        ) {
+            if workspace.isOwner {
+                EmbelField(label: "Name", error: nameNote) {
+                    TextField("Workspace name", text: $name)
+                        .submitLabel(.done)
+                        .onSubmit { Task { await rename(workspace) } }
+                }
+                Button("Save name") { Task { await rename(workspace) } }
+                    .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines) == workspace.name)
+                    .fixedSize()
+            } else {
+                Text(workspace.name).font(.embelBody).foregroundStyle(Tokens.Palette.text)
+                SettingsNote(text: "Only the workspace’s owner can rename it.")
+            }
+        }
+    }
+
+    @ViewBuilder private var planSection: some View {
+        SettingsSection(title: "Plan and credits") {
+            if let billing {
+                VStack(spacing: 0) {
+                    EmbelGroupRow(title: "Plan", value: billing.planName)
+                    EmbelGroupDivider()
+                    EmbelGroupRow(title: "Credits left this month", value: credits(billing))
+                    if let workspace = billing.workspace {
+                        EmbelGroupDivider()
+                        EmbelGroupRow(title: "People", value: "\(workspace.memberCount) of \(workspace.maxMembers)")
+                    }
+                }
+                .padding(.horizontal, -Tokens.Space.s4)
+                if let renewal = renewal(billing) { SettingsNote(text: renewal) }
+                if !isOwner { SettingsNote(text: "Only the workspace owner can change the plan.") }
+            } else {
+                ProgressView().accessibilityLabel("Loading the plan")
+            }
+        }
+    }
+
+    private func membersSection(_ workspace: WorkspaceSummary) -> some View {
+        SettingsSection(
+            title: "Members",
+            hint: members.map { "\($0.seats.members + $0.seats.pending) of \($0.seats.limit) places used on the \($0.plan.name) plan, counting the owner and open invitations." }
+        ) {
+            if let members {
+                VStack(spacing: 0) {
+                    ForEach(Array(members.members.enumerated()), id: \.element.id) { index, member in
+                        if index > 0 { EmbelGroupDivider() }
+                        HStack {
+                            EmbelGroupRow(
+                                title: member.label,
+                                subtitle: member.email != nil && member.label != member.email ? member.email : nil,
+                                value: member.role == "owner" ? "Owner" : nil
+                            )
+                            if workspace.isOwner, member.role != "owner" {
+                                Button("Remove") { confirm = .remove(member) }
+                                    .font(.embelSmall)
+                                    .foregroundStyle(Tokens.Palette.textDanger)
+                                    .padding(.trailing, Tokens.Space.s4)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, -Tokens.Space.s4)
+                if workspace.isOwner {
+                    invitations(members, workspace: workspace)
+                } else {
+                    Button("Leave workspace") { confirm = .leave }
+                        .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                        .foregroundStyle(Tokens.Palette.textDanger)
+                        .fixedSize()
+                }
+            } else {
+                ProgressView().accessibilityLabel("Loading members")
+            }
+        }
+    }
+
+    @ViewBuilder private func invitations(_ members: WorkspaceMembers, workspace: WorkspaceSummary) -> some View {
+        if let pending = members.invitations, !pending.isEmpty {
+            Text("Pending invitations").font(.embelLabel).foregroundStyle(Tokens.Palette.text)
+            VStack(spacing: 0) {
+                ForEach(Array(pending.enumerated()), id: \.element.id) { index, invitation in
+                    if index > 0 { EmbelGroupDivider() }
+                    HStack {
+                        EmbelGroupRow(
+                            title: invitation.email,
+                            subtitle: invitation.expired ? "Expired" : "Expires \(SettingsDates.day(invitation.expiresAt))"
+                        )
+                        Button("Cancel invitation") { Task { await revoke(invitation.id, workspace: workspace) } }
+                            .font(.embelSmall)
+                            .padding(.trailing, Tokens.Space.s4)
+                    }
+                }
+            }
+            .padding(.horizontal, -Tokens.Space.s4)
+        }
+        Text("Invite by email").font(.embelLabel).foregroundStyle(Tokens.Palette.text).padding(.top, Tokens.Space.s2)
+        EmbelField(label: "Email address", error: inviteNote) {
+            TextField("name@example.com", text: $inviteEmail)
+                .keyboardType(.emailAddress)
+                .textContentType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.send)
+                .onSubmit { Task { await invite(workspace) } }
+        }
+        Button("Send invitation") { Task { await invite(workspace) } }
+            .buttonStyle(EmbelButtonStyle())
+            .disabled(inviteEmail.trimmingCharacters(in: .whitespaces).isEmpty)
+            .fixedSize()
+        Text("Invite link").font(.embelLabel).foregroundStyle(Tokens.Palette.text).padding(.top, Tokens.Space.s2)
+        SettingsNote(text: members.link.map { $0.expired ? "The last invite link expired on \(SettingsDates.day($0.expiresAt))." : "Anyone with the link can join until \(SettingsDates.day($0.expiresAt))." }
+            ?? "Anyone with the link can join until it expires, 7 days after it’s made.")
+        HStack(spacing: Tokens.Space.s2) {
+            Button(members.link == nil ? "Make an invite link" : "Make a new link") {
+                if members.link == nil { Task { await makeLink(workspace) } } else { confirm = .newLink }
+            }
+            .buttonStyle(EmbelButtonStyle(variant: .secondary))
+            .fixedSize()
+            if let link = members.link, !link.expired {
+                Button("Turn off link") { confirm = .turnOffLink(link) }
+                    .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                    .fixedSize()
+            }
+        }
+    }
+
+    @ViewBuilder private func ownerSections(_ workspace: WorkspaceSummary) -> some View {
+        SettingsSection(title: "Transfer ownership", hint: "The new owner takes over billing, members and deleting. You stay a member.") {
+            if candidates.isEmpty {
+                SettingsNote(text: "Invite someone to this workspace first. You can then hand it over to them.")
+            } else {
+                Picker("New owner", selection: $transferTo) {
+                    Text("Choose a member").tag(String?.none)
+                    ForEach(candidates) { Text($0.label).tag(String?.some($0.id)) }
+                }
+                Button("Transfer workspace") {
+                    if let candidate = candidates.first(where: { $0.id == transferTo }) { confirm = .transfer(candidate) }
+                }
+                .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                .disabled(transferTo == nil)
+                .fixedSize()
+            }
+        }
+        SettingsSection(title: "Delete workspace", hint: "Deletes this workspace with its brands, files, credits and plan.") {
+            if workspace.first {
+                SettingsNote(text: "Your first workspace can only be deleted together with your account.")
+            } else {
+                Button("Delete workspace") { confirm = .delete }
+                    .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                    .foregroundStyle(Tokens.Palette.textDanger)
+                    .fixedSize()
+            }
+        }
+    }
+
+    // MARK: Words
+
+    private func credits(_ billing: BillingSummary) -> String {
+        let left = max(0, billing.balance)
+        guard let monthly = billing.workspace?.monthlyCredits, monthly > 0 else { return "\(left)" }
+        return "\(left) of \(monthly)"
+    }
+
+    private func renewal(_ billing: BillingSummary) -> String? {
+        let date = SettingsDates.day(billing.subscription?.currentPeriodEnd ?? billing.periodEnd)
+        if let subscription = billing.subscription {
+            return subscription.cancelAtPeriodEnd
+                ? "The plan ends on \(date). The workspace returns to Free after that."
+                : "The plan renews on \(date)."
+        }
+        if billing.workspace?.monthlyCredits == 0 { return "Free monthly credits go to each person’s first workspace only." }
+        return "New credits arrive on \(date)."
+    }
+
+    private var confirmTitle: String {
+        switch confirm {
+        case .remove(let member): "Remove \(member.label)?"
+        case .leave: "Leave this workspace?"
+        case .newLink: "Make a new invite link?"
+        case .turnOffLink: "Turn off the invite link?"
+        case .transfer(let candidate): "Make \(candidate.label) the owner?"
+        case .delete: "Delete \(current?.name ?? "this workspace")?"
+        case nil: ""
+        }
+    }
+
+    private func confirmBody(_ item: Confirm) -> String {
+        switch item {
+        case .remove: "They lose access to this workspace’s brands and credits right away. Brands and files they made stay in the workspace."
+        case .leave: "You lose access to its brands and credits right away. Brands and files you made stay in the workspace. To come back, you’ll need a new invitation."
+        case .newLink: "The current link stops working. People who already joined stay."
+        case .turnOffLink: "Nobody can join with it anymore. People who already joined stay."
+        case .transfer: "They take over billing, members and deleting the workspace. You stay a member."
+        case .delete: "Its brands, files, credits and plan are deleted for everyone. This can’t be undone."
+        }
+    }
+
+    private func confirmAction(_ item: Confirm) -> String {
+        switch item {
+        case .remove: "Remove"
+        case .leave: "Leave workspace"
+        case .newLink: "Make a new link"
+        case .turnOffLink: "Turn off link"
+        case .transfer: "Transfer workspace"
+        case .delete: "Delete workspace"
+        }
+    }
+
+    private func message(_ error: Error, fallback: String) -> String {
+        switch (error as? WebAPIError)?.code {
+        case "workspace_limit": "You already own 5 workspaces, the most one person can have."
+        case "first_workspace": "Your first workspace can only be deleted together with your account."
+        case "workspace_unavailable": "This workspace isn’t available to you anymore."
+        case "workspace_full": "Every place on this workspace’s plan is taken, counting pending invitations. Remove someone or cancel an invitation first."
+        case "already_member": "This person is already in the workspace."
+        case "owner_cannot_leave": "The owner can’t leave the workspace. Transfer it to someone else first."
+        case "last_workspace": "You can’t leave your only workspace. Create another workspace first, or ask the owner to remove you."
+        case "transfer_owner_limit": "That person already owns 5 workspaces, the most anyone can own. Choose someone else."
+        case "invitation_limit": "This workspace has sent as many invitations as it can today. Try again tomorrow."
+        case "bot_detected", "app_attest_required": "Invitations can’t be sent from the app yet. Use the website for now."
+        default:
+            if case .signedOut = error as? WebAPIError { "Your session has ended. Sign in again to continue." } else { fallback }
+        }
+    }
+
+    // MARK: Actions
+
+    private func load() async {
+        guard let api else { return }
+        do {
+            let loaded = try await api.workspaces()
+            list = loaded
+            loadFailed = false
+            if let current = loaded.current {
+                name = current.name
+                async let members = try? api.members(of: current.id)
+                async let billing = try? api.billing()
+                async let candidates = current.isOwner ? ((try? api.transferCandidates(for: current.id)) ?? []) : []
+                self.members = await members
+                self.billing = await billing
+                self.candidates = await candidates
+            }
+        } catch is CancellationError {
+        } catch {
+            loadFailed = true
+        }
+    }
+
+    private func perform(_ fallback: String, _ work: () async throws -> Void) async {
+        busy = true
+        problem = nil
+        defer { busy = false }
+        do {
+            try await work()
+        } catch is CancellationError {
+        } catch {
+            problem = message(error, fallback: fallback)
+        }
+    }
+
+    private func switchTo(_ workspace: WorkspaceSummary) async {
+        guard let api else { return }
+        await perform("The workspace couldn’t be switched. Check your connection and try again.") {
+            list = try await api.switchWorkspace(id: workspace.id)
+            members = nil
+            billing = nil
+            candidates = []
+            await load()
+            await shell.reload(using: app.backend)
+        }
+    }
+
+    private func create() async {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let api, !trimmed.isEmpty, trimmed.count <= 80 else {
+            problem = "Use a name of 1 to 80 characters, without line breaks."
+            return
+        }
+        await perform("The workspace couldn’t be created. Check your connection and try again.") {
+            // The new workspace becomes the current one straight away, as on the website.
+            list = try await api.createWorkspace(name: trimmed)
+            await load()
+            await shell.reload(using: app.backend)
+        }
+    }
+
+    private func rename(_ workspace: WorkspaceSummary) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let api, trimmed != workspace.name else { return }
+        guard !trimmed.isEmpty, trimmed.count <= 80 else {
+            nameNote = trimmed.isEmpty ? "Enter a name." : "Use up to 80 characters, without line breaks."
+            return
+        }
+        nameNote = nil
+        await perform("The name couldn’t be saved. Check your connection and try again.") {
+            list = try await api.renameWorkspace(id: workspace.id, name: trimmed)
+            await shell.reload(using: app.backend)
+        }
+    }
+
+    private func invite(_ workspace: WorkspaceSummary) async {
+        let email = inviteEmail.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let api, !email.isEmpty else { return }
+        guard email.contains("@"), email.split(separator: "@").last?.contains(".") == true, !email.contains(" ") else {
+            inviteNote = "Enter a valid email address, like name@example.com."
+            return
+        }
+        inviteNote = nil
+        await perform("The invitation couldn’t be created. Try again.") {
+            let answer = try await api.invite(email: email, to: workspace.id)
+            inviteEmail = ""
+            if answer.delivery != "sent" {
+                // No email went out: share the invitation's own link instead.
+                if let url = answer.url { linkURL = url }
+                inviteNote = answer.delivery == "unavailable"
+                    ? "Embel can’t send email here. Copy this invitation link and send it to \(email) yourself."
+                    : "The email couldn’t be sent. Copy this invitation link and send it to \(email) yourself, or send the invitation again."
+            }
+            members = try? await api.members(of: workspace.id)
+        }
+    }
+
+    private func makeLink(_ workspace: WorkspaceSummary) async {
+        guard let api else { return }
+        await perform("The invite link couldn’t be changed. Try again.") {
+            let answer = try await api.inviteLink(for: workspace.id)
+            linkURL = answer.url
+            members = try? await api.members(of: workspace.id)
+        }
+    }
+
+    private func revoke(_ invitationId: String, workspace: WorkspaceSummary) async {
+        guard let api else { return }
+        await perform("The invitation couldn’t be cancelled. Try again.") {
+            try await api.revokeInvitation(invitationId, in: workspace.id)
+            members = try? await api.members(of: workspace.id)
+        }
+    }
+
+    private func run(_ item: Confirm) async {
+        guard let api, let workspace = current else { return }
+        switch item {
+        case .remove(let member):
+            await perform("This person couldn’t be removed. Try again.") {
+                try await api.removeMember(workspaceId: workspace.id, userId: member.userId)
+                await load()
+            }
+        case .leave:
+            guard let me = members?.members.first(where: { $0.email?.lowercased() == account.email.lowercased() }) else {
+                problem = "You couldn’t leave the workspace. Try again."
+                return
+            }
+            await perform("You couldn’t leave the workspace. Try again.") {
+                try await api.removeMember(workspaceId: workspace.id, userId: me.userId)
+                await load()
+                await shell.reload(using: app.backend)
+            }
+        case .newLink:
+            await makeLink(workspace)
+        case .turnOffLink(let link):
+            await revoke(link.id, workspace: workspace)
+        case .transfer(let candidate):
+            await perform("The workspace couldn’t be transferred right now. Nothing was changed. Try again in a moment.") {
+                try await api.transfer(workspaceId: workspace.id, to: candidate.userId)
+                transferTo = nil
+                await load()
+            }
+        case .delete:
+            await perform("The workspace couldn’t be deleted. Check your connection and try again.") {
+                list = try await api.deleteWorkspace(id: workspace.id)
+                await load()
+                await shell.reload(using: app.backend)
+            }
+        }
+    }
+}

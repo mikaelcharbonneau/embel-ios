@@ -17,6 +17,10 @@ struct AppShell: View {
                     .fullScreenCover(isPresented: $shell.menuOpen) {
                         MenuView(account: account, shell: shell)
                     }
+                    // On iPhone, Settings lives inside the Menu.
+                    .onChange(of: shell.settingsOpen, initial: true) {
+                        if shell.settingsOpen { shell.menuOpen = true }
+                    }
             }
         }
         .task { await shell.reload(using: app.backend) }

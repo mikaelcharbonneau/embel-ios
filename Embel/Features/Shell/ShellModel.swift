@@ -6,12 +6,16 @@ import Observation
 @MainActor
 @Observable
 final class ShellModel {
-    enum Tab: Hashable { case home, projects, library, styles }
+    enum Tab: Hashable { case home, projects, library, styles, settings }
 
     var tab: Tab = .home
     /// The brand open in the Projects tab, if any.
     var projectsPath: [Brand] = []
     var menuOpen = false
+    /// Settings is asked for: on iPhone it opens inside the Menu, on iPad as the sidebar's section.
+    var settingsOpen = false
+    /// The Settings category to show: Account, Workspace or Usage.
+    var settingsCategory: SettingsView.Category = .account
     /// Counts New brand requests, so Home can leave a brand it started and show its prompt again.
     private(set) var newBrandRequests = 0
     let brands = BrandsModel()
@@ -42,7 +46,7 @@ final class ShellModel {
     @ObservationIgnored private var debugStartApplied = false
 
     /// Debug builds only: start on a given screen, for screenshots where nothing can tap.
-    /// `-EmbelDebugScreen projects|library|styles|menu|brand|panel` as a launch argument (on iPad, `menu`
+    /// `-EmbelDebugScreen projects|library|styles|settings|workspace|usage|menu|brand|panel` as a launch argument (on iPad, `menu`
     /// opens the sidebar drawer and `panel` a brand with "the brand so far" showing).
     private func applyDebugStart() {
         guard !debugStartApplied else { return }
@@ -52,6 +56,9 @@ final class ShellModel {
         case "library": tab = .library
         case "styles": tab = .styles
         case "menu": menuOpen = true
+        case "settings", "workspace", "usage":
+            openSettings(UserDefaults.standard.string(forKey: "EmbelDebugScreen") == "workspace" ? .workspace
+                : UserDefaults.standard.string(forKey: "EmbelDebugScreen") == "usage" ? .usage : .account)
         case "brand", "panel": if let first = brands.brands.first { open(first) }
         default: break
         }
@@ -61,13 +68,21 @@ final class ShellModel {
     /// Opens a brand in the Projects tab, from anywhere.
     func open(_ brand: Brand) {
         menuOpen = false
+        settingsOpen = false
         tab = .projects
         projectsPath = [brand]
+    }
+
+    /// Opens Settings at a category, from anywhere.
+    func openSettings(_ category: SettingsView.Category = .account) {
+        settingsCategory = category
+        settingsOpen = true
     }
 
     /// Goes to Home, where a brand starts.
     func newBrand() {
         menuOpen = false
+        settingsOpen = false
         projectsPath = []
         tab = .home
         newBrandRequests += 1
