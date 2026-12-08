@@ -8,6 +8,13 @@ struct BrandConversationView: View {
     var title: String = "New brand"
     @State private var reply = ""
     @FocusState private var replyFocused: Bool
+    /// Library pictures waiting to be sent with the reply.
+    @State private var attached: [AttachedPicture] = []
+    @State private var choosingPictures = false
+    /// How many more files the brand holds, read when the picker opens.
+    @State private var brandRoom = AttachmentLimits.maxFiles
+    /// Why the picker did not open (the brand is full).
+    @State private var attachNote: String?
     /// Set beside the iPad sidebar.
     @Environment(PadChrome.self) private var pad: PadChrome?
 
@@ -97,16 +104,36 @@ struct BrandConversationView: View {
         if model.phase == .ready, let conversation = model.conversation, conversation.stage != nil {
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                 PinnedOptions(conversation: conversation, model: model, limit: optionsLimit)
-                if model.sending { Working(text: "Sending…") }
+                if model.sending { Working(text: model.filesStatus ?? "Sending…") }
                 EmbelComposer(
                     text: $reply,
                     placeholder: "Reply in your own words, or ask a question…",
                     label: "Reply to Embel",
                     enabled: !model.working,
                     focused: $replyFocused,
+                    onAttach: { choosePictures() },
+                    attachEnabled: AttachmentLimits.room(held: attached) > 0,
                     onSend: sendReply
                 ) {
                     choicesToSend(conversation)
+                    AttachmentChips(pictures: attached, enabled: !model.working) { picture in
+                        attached.removeAll { $0.id == picture.id }
+                    }
+                    if let attachNote {
+                        Text(attachNote)
+                            .font(.embelSmall)
+                            .foregroundStyle(Tokens.Palette.textMuted)
+                            .padding([.horizontal, .top], Tokens.Space.s2)
+                    }
+                }
+            }
+            .sheet(isPresented: $choosingPictures) {
+                LibraryPickerView(
+                    room: min(AttachmentLimits.room(held: attached), max(0, brandRoom - attached.count)),
+                    held: Set(attached.map(\.assetId)),
+                    names: [:]
+                ) { pictures in
+                    attached.append(contentsOf: pictures.prefix(AttachmentLimits.room(held: attached)))
                 }
             }
             .frame(maxWidth: 792 - 2 * Tokens.Space.s6, alignment: .leading)
@@ -141,12 +168,30 @@ struct BrandConversationView: View {
         }
     }
 
+    /// Opens the Library to choose pictures, once it is known how many more files the brand holds.
+    private func choosePictures() {
+        attachNote = nil
+        Task {
+            // A brand holds 5 files in all, counting those added before.
+            brandRoom = await model.fileRoom() ?? AttachmentLimits.maxFiles
+            if brandRoom - attached.count > 0 {
+                choosingPictures = true
+            } else {
+                attachNote = "This brand already has \(AttachmentLimits.maxFiles) files, the most it can hold."
+            }
+        }
+    }
+
     private func sendReply() {
         let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !model.working else { return }
         replyFocused = false
+        let pictures = attached
         Task {
-            await model.send(text: text) {
+            await model.send(text: text, attachments: pictures, filesAdded: {
+                // They belong to the brand now; only what was sent leaves the box.
+                attached.removeAll { picture in pictures.contains { $0.id == picture.id } }
+            }) {
                 // Only what was sent is cleared; anything typed since stays.
                 if reply.trimmingCharacters(in: .whitespacesAndNewlines) == text { reply = "" }
             }

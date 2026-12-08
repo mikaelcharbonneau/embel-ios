@@ -34,10 +34,17 @@ final class BrandConversationModel {
     @ObservationIgnored private var projectId: String?
     /// A brand started here asks for its competitor research by itself, as the website's Home does.
     @ObservationIgnored private var askWhenLoaded: Bool
+    /// Library pictures sent with the first message; emptied once they belong to the brand.
+    @ObservationIgnored private var startFiles: [AttachedPicture] = []
+    /// Ids of pictures already uploaded, by picture, so a retry uploads nothing twice.
+    @ObservationIgnored private var uploaded: [UUID: String] = [:]
+    /// What is happening to attached pictures, for the line above the reply box.
+    private(set) var filesStatus: String?
 
     /// A brand started from the person's first message.
-    init(prompt: String, api: EmbelWebAPI?) {
+    init(prompt: String, attachments: [AttachedPicture] = [], api: EmbelWebAPI?) {
         self.prompt = prompt
+        startFiles = attachments
         self.api = api
         askWhenLoaded = true
         phase = .saving
@@ -68,6 +75,12 @@ final class BrandConversationModel {
                 projectId = try await api.startBrand(prompt: prompt ?? "", requestKey: requestKey).id
             }
             guard let projectId else { return }
+            // The pictures join the brand before research is asked for, so the first reading
+            // covers them, as on the website's Home.
+            if !startFiles.isEmpty {
+                try await addToBrand(startFiles, api: api, projectId: projectId)
+                startFiles = []
+            }
             if conversation == nil { phase = .loading }
             conversation = try await api.conversation(projectId: projectId)
             phase = .ready
@@ -104,11 +117,57 @@ final class BrandConversationModel {
     /// Saves a reply the person typed, then asks Embel to read it, as the website's reply box does.
     /// `saved` runs as soon as the reply is saved, before Embel answers, so the box can clear then
     /// and keeps the text when it could not be saved.
-    func send(text: String, saved: @escaping () -> Void) async {
+    /// Pictures attached to the reply are added to the brand and read by Embel (no credits) first;
+    /// `filesAdded` runs once they belong to the brand, whatever happens to the reading.
+    func send(
+        text: String, attachments: [AttachedPicture] = [], filesAdded: @escaping () -> Void = {},
+        saved: @escaping () -> Void
+    ) async {
         await act { [self] api, projectId in
+            if !attachments.isEmpty {
+                defer { filesStatus = nil }
+                filesStatus = "Adding your files…"
+                try await addToBrand(attachments, api: api, projectId: projectId)
+                filesAdded()
+                filesStatus = "Embel is reading your files…"
+                await readFiles(api: api, projectId: projectId)
+            }
             guard let revision = conversation?.revision else { return }
             conversation = try await api.message(projectId: projectId, text: text, revision: revision)
             saved()
+        }
+    }
+
+    /// How many more files this brand can hold, or `nil` when that could not be read.
+    func fileRoom() async -> Int? {
+        guard let api, let projectId, let held = try? await api.attachedFileCount(projectId: projectId) else { return nil }
+        return max(0, AttachmentLimits.maxFiles - held)
+    }
+
+    /// Uploads the pictures (each once, even across retries) and adds them to the brand.
+    private func addToBrand(_ pictures: [AttachedPicture], api: EmbelWebAPI, projectId: String) async throws {
+        var ids: [String] = []
+        for picture in pictures {
+            if let id = uploaded[picture.id] {
+                ids.append(id)
+            } else {
+                let id = try await api.upload(picture)
+                uploaded[picture.id] = id
+                ids.append(id)
+            }
+        }
+        try await api.attach(projectId: projectId, attachmentIds: ids)
+    }
+
+    /// Asks for the reading and waits for it, at most 200 seconds. A reading that fails or runs
+    /// long never holds the message back: the files stay with the brand and the next Strategy
+    /// step reads them.
+    private func readFiles(api: EmbelWebAPI, projectId: String) async {
+        guard let runId = try? await api.readAttachedFiles(projectId: projectId) else { return }
+        let deadline = ContinuousClock.now + .seconds(200)
+        while ContinuousClock.now < deadline {
+            guard (try? await Task.sleep(for: .milliseconds(2500))) != nil else { return }
+            guard (try? await api.isReadingAttachedFiles(projectId: projectId, runId: runId)) == true else { return }
         }
     }
 
