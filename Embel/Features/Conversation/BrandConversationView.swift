@@ -25,11 +25,19 @@ struct BrandConversationView: View {
                         }
                     }
                 } label: {
-                    if pad != nil {
+                    if let pad, pad.layout != .drawer {
                         // The iPad bar has room for the words.
                         Text("Step \(step.number) of \(JourneyStep.allCases.count)")
                     } else {
                         Label("Step \(step.number) of \(JourneyStep.allCases.count)", systemImage: step.symbol)
+                    }
+                }
+            }
+            // Where the panel is not beside the conversation, this button opens it over it.
+            if overlaysPanel {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { pad?.panelOpen.toggle() } label: {
+                        Label("The brand so far", systemImage: "sidebar.right")
                     }
                 }
             }
@@ -39,6 +47,8 @@ struct BrandConversationView: View {
         .onAppear { pad?.brandOpened() }
         .onDisappear { pad?.brandClosed() }
     }
+
+    private var overlaysPanel: Bool { pad?.layout == .rail || pad?.layout == .drawer }
 
     /// On a wide screen (iPhone Duo's inner display) the conversation sits beside the brand so far,
     /// and the system keeps both clear of the fold. On a phone-width screen it is the conversation alone.
