@@ -37,13 +37,14 @@ struct HomeView: View {
                         .foregroundStyle(Tokens.Palette.text)
                         .multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
+                    // One even column: the examples read as a set, not three sizes of button.
                     VStack(spacing: Tokens.Space.s2) {
                         ForEach(Self.examples, id: \.title) { example in
                             Button(example.title) { prompt = example.description }
                                 .buttonStyle(EmbelButtonStyle(variant: .secondary))
-                                .fixedSize()
                         }
                     }
+                    .frame(maxWidth: 300)
                 }
                 .padding(Tokens.Space.s6)
                 .frame(maxWidth: 640)

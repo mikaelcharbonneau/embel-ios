@@ -112,33 +112,36 @@ struct BrandConversationView: View {
             .frame(maxWidth: 792 - 2 * Tokens.Space.s6, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Tokens.Space.s6)
-            .padding(.top, Tokens.Space.s2)
+            .padding(.top, Tokens.Space.s3)
             .padding(.bottom, Tokens.Space.s3)
             .background(Tokens.Palette.bgCanvas)
+            // A hairline where the conversation scrolls under the reply box.
+            .overlay(alignment: .top) {
+                Rectangle().fill(Tokens.Palette.border).frame(height: Tokens.Size.border)
+            }
+            .animation(.snappy(duration: 0.2), value: model.ticked.isEmpty)
         }
     }
 
-    /// Send for a multiple-choice question: the count, and one button, on top of the reply field.
+    /// Send for a multiple-choice question: the count, and one button, on top of the reply field. It
+    /// appears with the first choice ticked; until then the cards' own boxes say what to do.
     @ViewBuilder private func choicesToSend(_ conversation: BrandConversation) -> some View {
         if let turn = conversation.choiceTurn, let guided = turn.reply, guided.selectionMode != "single",
-           let options = guided.options, !options.isEmpty {
+           let options = guided.options, !options.isEmpty, !model.ticked.isEmpty {
             Button(sendChoicesTitle) {
                 // Sent in the order Embel listed them.
                 let ids = options.map(\.id).filter(model.ticked.contains)
                 Task { await model.answer(turn: turn, optionIds: ids) }
             }
             .buttonStyle(EmbelButtonStyle())
-            .disabled(model.ticked.isEmpty || model.working)
+            .disabled(model.working)
             .padding([.horizontal, .top], Tokens.Space.s2)
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
         }
     }
 
     private var sendChoicesTitle: String {
-        switch model.ticked.count {
-        case 0: "Choose, then send"
-        case 1: "Send 1 choice"
-        default: "Send \(model.ticked.count) choices"
-        }
+        model.ticked.count == 1 ? "Send 1 choice" : "Send \(model.ticked.count) choices"
     }
 
     private func sendReply() {
@@ -167,6 +170,7 @@ struct BrandConversationView: View {
             retry
         case .ready:
             if let conversation = model.conversation {
+                let earlier = StepLabel.previousStages(in: conversation.items)
                 ForEach(conversation.items) { item in
                     switch item {
                     case .user(_, let text):
@@ -176,8 +180,11 @@ struct BrandConversationView: View {
                             turn: turn,
                             open: conversation.open?.turnId == turn.id ? conversation.open : nil,
                             canChoose: conversation.choiceTurnId == turn.id,
-                            // The pinned header already names the current step.
-                            showsStep: turn.stage != conversation.stage,
+                            showsStep: StepLabel.isShown(
+                                stage: turn.stage,
+                                previousStage: earlier[turn.id] ?? nil,
+                                currentStage: conversation.stage
+                            ),
                             model: model
                         )
                     }
@@ -273,7 +280,7 @@ private struct TurnView: View {
         if let chosen = turn.chosenOptionIds {
             // Answered: show what was chosen.
             ForEach(options.filter { chosen.contains($0.id) }) { option in
-                OptionCard(option: option, selected: true)
+                OptionCard(option: option, selected: true, mode: .answered)
             }
         } else if canChoose, !options.isEmpty, !pinsOptions {
             OptionButtons(turn: turn, reply: reply, options: options, model: model)
@@ -301,7 +308,11 @@ private struct OptionButtons: View {
                     model.ticked.insert(option.id)
                 }
             } label: {
-                OptionCard(option: option, selected: model.ticked.contains(option.id))
+                OptionCard(
+                    option: option,
+                    selected: model.ticked.contains(option.id),
+                    mode: single ? .sendsOnTap : .tick
+                )
             }
             .buttonStyle(.plain)
             .disabled(model.working)
@@ -327,11 +338,7 @@ private struct PinnedOptions: View {
             let list = VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                 OptionButtons(turn: turn, reply: reply, options: options, model: model)
             }
-            // A line across the page, so the options read as part of the reply box, not the conversation.
-            Tokens.Palette.border
-                .frame(height: Tokens.Size.border)
-                .padding(.horizontal, -Tokens.Space.s6)
-                .padding(.top, -Tokens.Space.s2)
+            // The reply bar's hairline runs above them, so they read as part of the reply box, not the conversation.
             // As tall as its options when they fit, a scrolling list when they do not.
             ViewThatFits(in: .vertical) {
                 list
@@ -386,20 +393,22 @@ private struct Note: View {
 }
 
 private struct OptionCard: View {
+    /// How the card answers: ticked then sent, sent with one tap, or already sent.
+    enum Mode { case tick, sendsOnTap, answered }
+
     let option: GuidedOption
     let selected: Bool
+    let mode: Mode
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
         HStack(alignment: .top, spacing: Tokens.Space.s3) {
             VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                Text(option.label)
-                    .font(.embelTitleSmall)
-                    .foregroundStyle(Tokens.Palette.text)
-                if option.recommended {
-                    Text("Recommended")
-                        .font(.embelSmall)
-                        .foregroundStyle(Tokens.Palette.textMuted)
+                HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.s2) {
+                    Text(option.label)
+                        .font(.embelTitleSmall)
+                        .foregroundStyle(Tokens.Palette.text)
+                    if option.recommended { RecommendedTag() }
                 }
                 Text(option.description)
                     .font(.embelSmall)
@@ -412,12 +421,9 @@ private struct OptionCard: View {
                 }
             }
             Spacer(minLength: 0)
-            if selected {
-                Image(systemName: "checkmark")
-                    .font(.embelLabel)
-                    .foregroundStyle(Tokens.Palette.text)
-                    .accessibilityHidden(true)
-            }
+            indicator
+                .frame(width: 24, height: 24)
+                .accessibilityHidden(true)
         }
         .padding(Tokens.Space.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -429,6 +435,69 @@ private struct OptionCard: View {
             )
         )
         .contentShape(shape)
+        .animation(.snappy(duration: 0.15), value: selected)
+    }
+
+    /// A box to tick when several can be chosen, a chevron when one tap sends, a check once sent.
+    @ViewBuilder private var indicator: some View {
+        switch mode {
+        case .tick:
+            Image(systemName: selected ? "checkmark.square.fill" : "square")
+                .font(.title3.weight(.light))
+                .foregroundStyle(selected ? Tokens.Palette.accent : Tokens.Palette.borderControl)
+                .contentTransition(.symbolEffect(.replace))
+        case .sendsOnTap:
+            Image(systemName: "chevron.right")
+                .font(.embelSmall.weight(.semibold))
+                .foregroundStyle(Tokens.Palette.borderStrong)
+        case .answered:
+            Image(systemName: "checkmark")
+                .font(.embelLabel)
+                .foregroundStyle(Tokens.Palette.text)
+        }
+    }
+}
+
+/// "Recommended", as a small flat tag beside an option's name.
+private struct RecommendedTag: View {
+    var body: some View {
+        Text("Recommended")
+            .font(.embelCaption.weight(.medium))
+            .foregroundStyle(Tokens.Palette.textMuted)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(
+                Tokens.Palette.bgSunken,
+                in: RoundedRectangle(cornerRadius: Tokens.Radius.inset, style: .continuous)
+            )
+            .fixedSize()
+    }
+}
+
+/// When a turn names its step ("Strategy · Competitors") above itself.
+enum StepLabel {
+    /// Decides whether a turn shows its step label.
+    ///
+    /// - `stage`: this turn's interview stage, such as "competitors".
+    /// - `previousStage`: the stage of Embel's turn just before it, or nil for the first turn.
+    /// - `currentStage`: the stage the brand is at now, already named in the pinned header.
+    static func isShown(stage: String, previousStage: String?, currentStage: String?) -> Bool {
+        // The step the brand is at now is named by the pinned header; the newest turn scrolls to
+        // just under it, so a label there would say the same thing twice.
+        if stage == currentStage { return false }
+        // An earlier step is named once, where it begins: later turns of it stay quiet.
+        return stage != previousStage
+    }
+
+    /// For each of Embel's turns, the stage of Embel's turn before it (nil for the first).
+    static func previousStages(in items: [BrandConversation.Item]) -> [String: String?] {
+        var result: [String: String?] = [:]
+        var last: String?
+        for case .turn(let turn) in items {
+            result[turn.id] = last
+            last = turn.stage
+        }
+        return result
     }
 }
 
