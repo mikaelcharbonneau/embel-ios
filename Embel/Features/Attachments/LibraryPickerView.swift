@@ -6,8 +6,10 @@ import SwiftUI
 struct LibraryPickerView: View {
     /// How many more pictures fit in the box.
     let room: Int
-    /// Library files already in the box: shown, but not offered again.
+    /// Library files already in the box: not offered again.
     let held: Set<String>
+    /// File names already in the box, so a new picture never shares one.
+    var heldNames: Set<String> = []
     let names: [String: String]
     let onAdd: ([AttachedPicture]) -> Void
 
@@ -24,7 +26,8 @@ struct LibraryPickerView: View {
     /// Only pictures can be attached; other files are left out.
     private var brands: [LibraryBrand] {
         let pictures = model.items.filter { $0.displayedVersion?.canPreview == true && !held.contains($0.id) }
-        return LibraryBrand.group(pictures, numbered: false, names: names)
+        // Numbered as the Library numbers them ("Logo concept 3") once every file is loaded.
+        return LibraryBrand.group(pictures, numbered: !model.hasMore, names: names)
     }
 
     private var entries: [LibraryEntry] { brands.flatMap { $0.sections.flatMap(\.entries) } }
@@ -158,11 +161,14 @@ struct LibraryPickerView: View {
         error = nil
         defer { adding = false }
         var pictures: [AttachedPicture] = []
+        var taken = heldNames
         for entry in picked {
             guard let version = entry.item.displayedVersion else { continue }
             do {
                 let data = try await api.file(of: version)
-                pictures.append(try AttachedPicture.make(from: entry, data: data, mimeType: version.previewMime))
+                let picture = try AttachedPicture.make(from: entry, data: data, mimeType: version.previewMime, taken: taken)
+                taken.insert(picture.name)
+                pictures.append(picture)
             } catch is CancellationError {
                 return
             } catch {

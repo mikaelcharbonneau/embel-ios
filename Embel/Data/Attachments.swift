@@ -39,7 +39,10 @@ extension AttachedPicture {
     /// Makes a Library picture into a file the upload accepts. A PNG or JPEG within the size
     /// limit is passed on untouched; a WebP is redrawn as PNG, and a picture over the limit as
     /// JPEG (on white, since JPEG has no transparency).
-    static func make(from entry: LibraryEntry, data: Data, mimeType: String) throws -> AttachedPicture {
+    /// `taken` holds the names already in the box: a clash gets " 2", " 3"… before the extension.
+    static func make(
+        from entry: LibraryEntry, data: Data, mimeType: String, taken: Set<String> = []
+    ) throws -> AttachedPicture {
         var bytes = data
         var mime = mimeType
         let accepted = ["image/png", "image/jpeg"].contains(mime)
@@ -59,7 +62,7 @@ extension AttachedPicture {
         guard !bytes.isEmpty else { throw AttachmentError.doesNotFit }
         return AttachedPicture(
             assetId: entry.item.id,
-            name: fileName(brand: entry.brandName, name: entry.name, mimeType: mime),
+            name: uniqueName(fileName(brand: entry.brandName, name: entry.name, mimeType: mime), taken: taken),
             mimeType: mime,
             data: bytes,
             contentHash: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
@@ -74,6 +77,14 @@ extension AttachedPicture {
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let base = String(words.prefix(240))
         return "\(base.isEmpty ? "Library image" : base).\(mimeType == "image/jpeg" ? "jpg" : "png")"
+    }
+
+    static func uniqueName(_ name: String, taken: Set<String>) -> String {
+        guard taken.contains(name), let dot = name.lastIndex(of: ".") else { return name }
+        let base = name[..<dot], ext = name[dot...]
+        var number = 2
+        while taken.contains("\(base) \(number)\(ext)") { number += 1 }
+        return "\(base) \(number)\(ext)"
     }
 
     private static func onWhite(_ image: UIImage) -> UIImage {

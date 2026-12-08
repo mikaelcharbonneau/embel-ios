@@ -131,6 +131,7 @@ struct BrandConversationView: View {
                 LibraryPickerView(
                     room: min(AttachmentLimits.room(held: attached), max(0, brandRoom - attached.count)),
                     held: Set(attached.map(\.assetId)),
+                heldNames: Set(attached.map(\.name)),
                     names: [:]
                 ) { pictures in
                     attached.append(contentsOf: pictures.prefix(AttachmentLimits.room(held: attached)))

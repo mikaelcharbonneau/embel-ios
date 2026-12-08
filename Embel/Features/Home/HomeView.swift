@@ -84,6 +84,7 @@ struct HomeView: View {
             LibraryPickerView(
                 room: AttachmentLimits.room(held: attached),
                 held: Set(attached.map(\.assetId)),
+                heldNames: Set(attached.map(\.name)),
                 names: Dictionary(shell.brands.brands.map { ($0.id.lowercased(), $0.name) }, uniquingKeysWith: { first, _ in first })
             ) { pictures in
                 attached.append(contentsOf: pictures.prefix(AttachmentLimits.room(held: attached)))
