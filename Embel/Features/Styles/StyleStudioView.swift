@@ -66,6 +66,8 @@ struct StyleStudioView: View {
         }
         .interactiveDismissDisabled()
         .task { await model.open() }
+        // A notice about the board belongs to the board step.
+        .onChange(of: model.step) { model.notice = nil }
     }
 
     // MARK: Layout
@@ -342,6 +344,44 @@ private struct BoardTile: View {
 
     var body: some View {
         let height = CGFloat(picture.w) * picture.aspect
+        tile(height: height)
+            .overlay(alignment: .topLeading) {
+                // The Unsplash credit, under the selected photo: on a touch screen this is where
+                // people see it (the web app also shows it on hover in the source grid).
+                if selected, let photo = picture.credit {
+                    Text(Self.credit(photo))
+                        .font(.embelCaption)
+                        .foregroundStyle(Tokens.Palette.textMuted)
+                        .tint(Tokens.Palette.text)
+                        .lineLimit(2)
+                        .frame(width: CGFloat(picture.w), alignment: .leading)
+                        .offset(y: height + Tokens.Space.s1)
+                }
+            }
+            .offset(x: CGFloat(picture.x) + drag.width, y: CGFloat(picture.y) + drag.height)
+            .onTapGesture { model.select(picture.id) }
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 4)
+                    .updating($drag) { value, state, _ in state = value.translation }
+                    .onEnded { value in
+                        model.select(picture.id)
+                        model.moveBy(picture.id, dx: value.translation.width, dy: value.translation.height)
+                    }
+            )
+    }
+
+    /// "Photo by NAME on Unsplash", both linked, as Unsplash's guidelines ask.
+    static func credit(_ photo: StockPhoto) -> AttributedString {
+        var name = AttributedString(photo.photographerName)
+        name.link = StockPhoto.withUtm(photo.photographerUrl)
+        name.underlineStyle = .single
+        var unsplash = AttributedString("Unsplash")
+        unsplash.link = StockPhoto.unsplashHome
+        unsplash.underlineStyle = .single
+        return AttributedString("Photo by ") + name + AttributedString(" on ") + unsplash
+    }
+
+    private func tile(height: CGFloat) -> some View {
         StyleImageView(preview: picture.preview, colour: picture.colour)
             .frame(width: CGFloat(picture.w), height: height)
             .overlay(
@@ -384,18 +424,11 @@ private struct BoardTile: View {
                 .padding(Tokens.Space.s1)
                 .accessibilityHidden(true)
             }
-            .offset(x: CGFloat(picture.x) + drag.width, y: CGFloat(picture.y) + drag.height)
-            .onTapGesture { model.select(picture.id) }
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 4)
-                    .updating($drag) { value, state, _ in state = value.translation }
-                    .onEnded { value in
-                        model.select(picture.id)
-                        model.moveBy(picture.id, dx: value.translation.width, dy: value.translation.height)
-                    }
-            )
             .accessibilityElement()
-            .accessibilityLabel(picture.note == nil ? picture.label : "\(picture.label), has a note")
+            .accessibilityLabel(
+                [Optional(picture.label), picture.credit.map { "photo by \($0.photographerName) on Unsplash" }, picture.note == nil ? nil : "has a note"]
+                    .compactMap { $0 }.joined(separator: ", ")
+            )
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { model.select(picture.id) }
             .accessibilityAction(named: "Remove") { model.remove(picture.id) }

@@ -166,7 +166,8 @@ private struct StockSourceView: View {
         }
         .task(id: SearchKey(query: query, orientation: orientation, colour: colour, attempt: attempt)) {
             loading = true
-            try? await Task.sleep(for: .milliseconds(450))
+            let cached = StockSearchCache.photos(for: StockSearchCache.key(query: query, orientation: orientation, colour: colour)) != nil
+            if !cached { try? await Task.sleep(for: .milliseconds(450)) }
             guard !Task.isCancelled else { return }
             await load()
         }
@@ -234,40 +235,34 @@ private struct StockSourceView: View {
                 .foregroundStyle(Tokens.Palette.textMuted)
             let onBoard = model.keysOnBoard
             LazyVGrid(columns: sourceColumns, spacing: Tokens.Space.s3) {
+                // Pictures only, as on the web app: the credit shows under the photo once it is on
+                // the board and selected (there is no hover on a touch screen).
                 ForEach(photos) { photo in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Button { model.addStock(photo) } label: {
-                            SourceTile(preview: .remote(photo.thumbUrl), colour: photo.colour, onBoard: onBoard.contains("stock:\(photo.id)"))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(onBoard.contains("stock:\(photo.id)") ? "On the board" : "Add to board"): \(photo.label)")
-                        Text(credit(photo))
-                            .font(.embelCaption)
-                            .foregroundStyle(Tokens.Palette.textMuted)
-                            .tint(Tokens.Palette.textMuted)
-                            .lineLimit(2)
+                    Button { model.addStock(photo) } label: {
+                        SourceTile(preview: .remote(photo.thumbUrl), colour: photo.colour, onBoard: onBoard.contains("stock:\(photo.id)"))
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        "\(onBoard.contains("stock:\(photo.id)") ? "On the board" : "Add to board"): \(photo.label), photo by \(photo.photographerName) on Unsplash"
+                    )
                 }
             }
         }
     }
 
-    /// "Photo by NAME on Unsplash", both linked, as Unsplash's guidelines ask.
-    private func credit(_ photo: StockPhoto) -> AttributedString {
-        var name = AttributedString(photo.photographerName)
-        name.link = StockPhoto.withUtm(photo.photographerUrl)
-        name.underlineStyle = .single
-        var unsplash = AttributedString("Unsplash")
-        unsplash.link = StockPhoto.unsplashHome
-        unsplash.underlineStyle = .single
-        return AttributedString("Photo by ") + name + AttributedString(" on ") + unsplash
-    }
-
     private func load() async {
         guard let api = app.backend?.webAPI else { return }
+        let key = StockSearchCache.key(query: query, orientation: orientation, colour: colour)
+        if let cached = StockSearchCache.photos(for: key) {
+            photos = cached
+            failure = nil
+            loading = false
+            return
+        }
         do {
             let result = try await api.searchStock(query: query, orientation: orientation, color: colour)
             guard !Task.isCancelled else { return }
+            StockSearchCache.keep(result.photos, for: key)
             photos = result.photos
             failure = nil
         } catch {
@@ -292,7 +287,8 @@ private struct LibrarySourceView: View {
     @Environment(AppModel.self) private var app
     @State private var library = LibraryModel()
     @State private var search = ""
-    @State private var adding: String?
+    /// Pictures being read from the Library, by entry.
+    @State private var adding: Set<String> = []
     @State private var failed: String?
 
     private var api: EmbelWebAPI? { app.backend?.webAPI }
@@ -360,7 +356,7 @@ private struct LibrarySourceView: View {
                                 .background(Tokens.Palette.bgSunken)
                                 .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.inset, style: .continuous))
                                 .overlay(alignment: .topTrailing) {
-                                    if adding == entry.id {
+                                    if adding.contains(entry.id) {
                                         ProgressView().padding(Tokens.Space.s1)
                                     } else if onBoard.contains(key) {
                                         Image(systemName: "checkmark")
@@ -382,7 +378,7 @@ private struct LibrarySourceView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .disabled(adding != nil)
+                    .disabled(adding.contains(entry.id))
                     .accessibilityLabel("\(onBoard.contains(key) ? "On the board" : "Add to board"): \(entry.name), \(entry.brandName)")
                 }
             }
@@ -395,15 +391,15 @@ private struct LibrarySourceView: View {
     }
 
     private func add(_ entry: LibraryEntry) async {
-        guard let api, let version = entry.item.displayedVersion, adding == nil else { return }
+        guard let api, let version = entry.item.displayedVersion, !adding.contains(entry.id) else { return }
         let key = "library:\(version.versionId.lowercased())"
         if model.keysOnBoard.contains(key) {
             model.addLibrary(versionId: version.versionId, label: entry.name, data: Data())
             return
         }
-        adding = entry.id
+        adding.insert(entry.id)
         failed = nil
-        defer { adding = nil }
+        defer { adding.remove(entry.id) }
         do {
             let data = try await api.file(of: version)
             model.addLibrary(versionId: version.versionId, label: entry.name, data: data)
@@ -550,5 +546,30 @@ private struct UploadSourceView: View {
         }
         guard let jpeg = redrawn.jpegData(compressionQuality: 0.88), jpeg.count <= StyleLimits.uploadMaxBytes else { return nil }
         return Upload(key: key, data: jpeg, mimeType: "image/jpeg", name: name, size: target)
+    }
+}
+
+/// Stock searches kept for an hour while the app runs, as the web screen keeps them: switching
+/// tabs or reopening the screen doesn't search Unsplash again (the key allows a limited number an hour).
+@MainActor
+private enum StockSearchCache {
+    private static var entries: [String: (photos: [StockPhoto], at: Date)] = [:]
+    private static let lifetime: TimeInterval = 3_600
+
+    static func key(query: String, orientation: String?, colour: String?) -> String {
+        "\(query.lowercased())|\(orientation ?? "")|\(colour ?? "")"
+    }
+
+    static func photos(for key: String) -> [StockPhoto]? {
+        guard let entry = entries[key] else { return nil }
+        guard Date().timeIntervalSince(entry.at) < lifetime else {
+            entries[key] = nil
+            return nil
+        }
+        return entry.photos
+    }
+
+    static func keep(_ photos: [StockPhoto], for key: String) {
+        entries[key] = (photos, Date())
     }
 }
