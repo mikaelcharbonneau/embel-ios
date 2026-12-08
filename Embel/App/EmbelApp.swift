@@ -49,5 +49,7 @@ struct RootView: View {
             }
         }
         .task { await model.start() }
+        // Known from the first screen on, for the pages that lay out differently on iPhone Duo.
+        .onHingeFound()
     }
 }
