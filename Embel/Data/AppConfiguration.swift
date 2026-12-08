@@ -8,6 +8,8 @@ struct AppConfiguration {
     let publishableKey: String
     /// The web app whose API the app calls (creating a brand, AI steps).
     let webURL: URL
+    /// Whether this build can offer Sign in with Apple (it has the capability; see Embel.xcconfig).
+    let appleSignIn: Bool
 
     /// `nil` when the build has no Supabase address or key, so the app can say so on screen.
     static func load(from bundle: Bundle = .main) -> AppConfiguration? {
@@ -21,7 +23,10 @@ struct AppConfiguration {
             !web.isEmpty, !web.contains("/"),
             let webURL = URL(string: "https://\(web)"), webURL.host != nil
         else { return nil }
-        return AppConfiguration(supabaseURL: url, publishableKey: key, webURL: webURL)
+        return AppConfiguration(
+            supabaseURL: url, publishableKey: key, webURL: webURL,
+            appleSignIn: string("EmbelAppleSignIn", in: bundle).uppercased() == "YES"
+        )
     }
 
     private static func string(_ name: String, in bundle: Bundle) -> String {

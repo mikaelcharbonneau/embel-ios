@@ -8,5 +8,22 @@
 	<string>$(EMBEL_WEB_HOST)</string>
 	<key>EmbelSupabasePublishableKey</key>
 	<string>$(SUPABASE_PUBLISHABLE_KEY)</string>
+	<key>EmbelAppleSignIn</key>
+	<string>$(EMBEL_APPLE_SIGN_IN)</string>
+	<!-- Asked the first time someone saves a picture from the Library to Photos. -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Embel saves the brand images you choose to your photo library.</string>
+	<!-- The app only uses the system's HTTPS and hashing, which are exempt from export paperwork. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchMark</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

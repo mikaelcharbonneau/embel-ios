@@ -1,7 +1,9 @@
+import AuthenticationServices
+import CryptoKit
 import SwiftUI
 
-/// Sign in with Google (when it is switched on) or with the email and password of an existing
-/// Embel account. Resetting a password and Continue with Apple stay on the web for now.
+/// Sign in with Apple or Google (when they are switched on) or with the email and password of an
+/// existing Embel account. Resetting a password stays on the web for now.
 struct SignInView: View {
     @Environment(AppModel.self) private var model
     @State private var email = ""
@@ -11,6 +13,8 @@ struct SignInView: View {
     @State private var formError: String?
     @State private var busy = false
     @State private var passwordShown = false
+    /// The unhashed value for the Apple request in progress; Supabase checks the token against it.
+    @State private var appleNonce = ""
     @FocusState private var focus: Field?
 
     private enum Field { case email, password }
@@ -30,26 +34,36 @@ struct SignInView: View {
                             .font(.embelTitleLarge)
                             .foregroundStyle(Tokens.Palette.text)
                             .accessibilityAddTraits(.isHeader)
-                        Text(model.googleEnabled ? "Continue with Google, or use your email and password." : "Use the email and password of your Embel account.")
+                        Text(introduction)
                             .font(.embelSmall)
                             .foregroundStyle(Tokens.Palette.textMuted)
                     }
                 }
 
-                if model.googleEnabled {
+                if model.appleEnabled || model.googleEnabled {
                     VStack(spacing: Tokens.Space.s5) {
-                        Button(action: continueWithGoogle) {
-                            HStack(spacing: Tokens.Space.s2) {
-                                Image("GoogleMark")
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(width: 18, height: 18)
-                                    .accessibilityHidden(true)
-                                Text("Continue with Google")
-                            }
+                        if model.appleEnabled {
+                            // Apple's own button, as its guidelines ask, at the size and corners of ours.
+                            SignInWithAppleButton(.continue, onRequest: prepareAppleRequest, onCompletion: finishAppleSignIn)
+                                .signInWithAppleButtonStyle(.black)
+                                .frame(height: Tokens.Size.control)
+                                .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous))
+                                .disabled(busy)
                         }
-                        .buttonStyle(EmbelButtonStyle(variant: .secondary))
-                        .disabled(busy)
+                        if model.googleEnabled {
+                            Button(action: continueWithGoogle) {
+                                HStack(spacing: Tokens.Space.s2) {
+                                    Image("GoogleMark")
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 18, height: 18)
+                                        .accessibilityHidden(true)
+                                    Text("Continue with Google")
+                                }
+                            }
+                            .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                            .disabled(busy)
+                        }
                         HStack(spacing: Tokens.Space.s3) {
                             Rectangle().fill(Tokens.Palette.border).frame(height: Tokens.Size.border)
                             Text("or")
@@ -115,6 +129,16 @@ struct SignInView: View {
                     .buttonStyle(EmbelButtonStyle())
                     .disabled(busy)
                 }
+
+                if let web = AppConfiguration.load()?.webURL {
+                    HStack(spacing: Tokens.Space.s4) {
+                        Link("Terms", destination: web.appendingPathComponent("terms"))
+                        Link("Privacy", destination: web.appendingPathComponent("privacy"))
+                        Link("Help", destination: web.appendingPathComponent("help"))
+                    }
+                    .font(.embelSmall)
+                    .foregroundStyle(Tokens.Palette.textMuted)
+                }
             }
             .padding(Tokens.Space.s6)
             .frame(maxWidth: Tokens.Size.fieldMax)
@@ -123,6 +147,56 @@ struct SignInView: View {
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
         .background(Tokens.Palette.bgCanvas)
+    }
+
+    private var introduction: String {
+        switch (model.appleEnabled, model.googleEnabled) {
+        case (true, true): "Continue with Apple or Google, or use your email and password."
+        case (true, false): "Continue with Apple, or use your email and password."
+        case (false, true): "Continue with Google, or use your email and password."
+        case (false, false): "Use the email and password of your Embel account."
+        }
+    }
+
+    private func prepareAppleRequest(_ request: ASAuthorizationAppleIDRequest) {
+        emailError = nil
+        passwordError = nil
+        formError = nil
+        focus = nil
+        let nonce = UUID().uuidString + UUID().uuidString
+        appleNonce = nonce
+        request.requestedScopes = [.email, .fullName]
+        request.nonce = SHA256.hash(data: Data(nonce.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func finishAppleSignIn(_ result: Result<ASAuthorization, Error>) {
+        let failed = "We couldn’t sign you in with Apple just now. Try again, or use your email and password."
+        switch result {
+        case .failure(let error):
+            // Closing Apple's sheet is not an error to report.
+            if (error as? ASAuthorizationError)?.code != .canceled { formError = failed }
+        case .success(let authorization):
+            guard
+                let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
+                let token = credential.identityToken.flatMap({ String(data: $0, encoding: .utf8) }),
+                !appleNonce.isEmpty, !busy
+            else {
+                formError = failed
+                return
+            }
+            let name = credential.fullName.map { PersonNameComponentsFormatter().string(from: $0) }
+            let nonce = appleNonce
+            busy = true
+            Task {
+                defer { busy = false }
+                do {
+                    try await model.signInWithApple(idToken: token, nonce: nonce, fullName: name)
+                    password = ""
+                } catch {
+                    formError = failed
+                }
+            }
+        }
     }
 
     private func continueWithGoogle() {

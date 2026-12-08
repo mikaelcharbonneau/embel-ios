@@ -1,0 +1,44 @@
+# Builds the app for the iPhone simulator on every pull request and on main, so a change that does
+# not compile is caught before it is merged. It needs no secrets: without Config/Local.xcconfig the
+# app builds and says on screen that it is not connected.
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build for the iPhone simulator
+    # GitHub's Xcode 27 image (macOS 27, Apple silicon). iPhone Duo's APIs need the iOS 27.1 SDK.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Resolve packages
+        run: xcodebuild -resolvePackageDependencies -project Embel.xcodeproj -scheme Embel
+      - name: Upload the resolved package versions
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-resolved
+          path: Embel.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          if-no-files-found: error
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project Embel.xcodeproj -scheme Embel \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO build | tail -n 200
+      - name: Check the privacy manifest and Info.plist
+        run: |
+          plutil -lint Embel/PrivacyInfo.xcprivacy Config/Info.plist Config/Embel.entitlements

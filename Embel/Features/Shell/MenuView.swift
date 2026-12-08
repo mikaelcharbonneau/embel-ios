@@ -6,6 +6,7 @@ struct MenuView: View {
     let account: Account
     let shell: ShellModel
     @Environment(AppModel.self) private var app
+    @State private var deletingAccount = false
 
     private static let recentCount = 5
 
@@ -48,6 +49,8 @@ struct MenuView: View {
                             row("Sign out")
                         }
                         .buttonStyle(.plain)
+                        Button { deletingAccount = true } label: { row("Delete account") }
+                            .buttonStyle(.plain)
                     }
                 }
                 .padding(Tokens.Space.s6)
@@ -55,6 +58,7 @@ struct MenuView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(Tokens.Palette.bgCanvas)
+            .fullScreenCover(isPresented: $deletingAccount) { DeleteAccountView(account: account) }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { shell.menuOpen = false } label: {

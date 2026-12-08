@@ -13,3 +13,8 @@ SUPABASE_PUBLISHABLE_KEY = sb_publishable_your_key
 
 // Optional: your own bundle identifier, to run on a real iPhone with your Apple developer team.
 // EMBEL_BUNDLE_ID = com.example.embel
+
+// Optional: a free Personal Team cannot sign an app that has Sign in with Apple. Uncomment both lines
+// to build without it (the Apple button is then hidden). Never do this for an App Store build.
+// EMBEL_APPLE_SIGN_IN =
+// EMBEL_ENTITLEMENTS =
