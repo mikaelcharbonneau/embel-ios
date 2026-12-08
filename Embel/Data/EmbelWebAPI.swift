@@ -221,18 +221,30 @@ final class EmbelWebAPI: Sendable {
         )
     }
 
+    // MARK: Account
+
+    /// Permanently deletes the signed-in account: its brands, files and workspaces, any paid plan
+    /// and the login itself (`POST /api/account/deletion`, the route the website's Settings uses).
+    /// The server refuses unless the person signed in within the last 15 minutes.
+    func deleteAccount(confirmEmail: String) async throws {
+        // Rows, files and the login are deleted inside this one request; a large account takes a while.
+        let _: AccountDeleted = try await send(
+            "POST", "/api/account/deletion", body: DeleteAccountBody(confirmEmail: confirmEmail), timeout: 300
+        )
+    }
+
     // MARK: Transport
 
     private struct Empty: Encodable {}
 
     private func send<Body: Encodable, Answer: Decodable>(
-        _ method: String, _ path: String, body: Body?
+        _ method: String, _ path: String, body: Body?, timeout: TimeInterval = 30
     ) async throws -> Answer {
         guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
         let (token, userId) = try await credentials()
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -301,6 +313,9 @@ private struct ErrorAnswer: Decodable {
     struct Detail: Decodable { let code: String? }
     let error: Detail
 }
+
+private struct DeleteAccountBody: Encodable { let confirmEmail: String }
+private struct AccountDeleted: Decodable { let deleted: Bool }
 
 private struct StartBrandBody: Encodable {
     let prompt: String

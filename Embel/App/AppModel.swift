@@ -19,6 +19,8 @@ final class AppModel {
     private(set) var phase: Phase = .starting
     /// Whether to offer Continue with Google: only when it is switched on in Supabase.
     private(set) var googleEnabled = false
+    /// Whether to offer Sign in with Apple: switched on in Supabase, and this build has the capability.
+    private(set) var appleEnabled = false
     @ObservationIgnored private(set) var backend: EmbelBackend?
     @ObservationIgnored private var started = false
 
@@ -31,13 +33,15 @@ final class AppModel {
         }
         let backend = EmbelBackend(configuration: configuration)
         self.backend = backend
-        async let google = backend.isGoogleEnabled()
+        async let providers = backend.enabledProviders()
         if let email = await backend.currentEmail() {
             phase = .signedIn(Account(email: email))
         } else {
             phase = .signedOut
         }
-        googleEnabled = await google
+        let enabled = await providers
+        googleEnabled = enabled.contains("google")
+        appleEnabled = backend.appleSignInAvailable && enabled.contains("apple")
         // A session that ends elsewhere (revoked, or the account deleted) returns to Sign in.
         for await _ in backend.signedOutEvents() {
             phase = .signedOut
@@ -54,6 +58,25 @@ final class AppModel {
         guard let backend else { return }
         let email = try await backend.signInWithGoogle()
         phase = .signedIn(Account(email: email))
+    }
+
+    func signInWithApple(idToken: String, nonce: String, fullName: String?) async throws {
+        guard let backend else { return }
+        let email = try await backend.signInWithApple(idToken: idToken, nonce: nonce, fullName: fullName)
+        phase = .signedIn(Account(email: email))
+    }
+
+    /// Permanently deletes the account, then returns to Sign in. Throws when the server refuses or
+    /// can't be reached; the person then stays signed in.
+    func deleteAccount(_ account: Account) async throws {
+        guard let backend else { return }
+        do {
+            try await backend.deleteAccount(email: account.email)
+        } catch WebAPIError.signedOut {
+            // The login no longer exists: an earlier try already deleted it.
+            await backend.signOut()
+        }
+        phase = .signedOut
     }
 
     func signOut() async {
