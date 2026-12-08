@@ -64,27 +64,29 @@ struct StyleImageView: View {
     @State private var failed = false
 
     var body: some View {
-        ZStack {
-            placeholder
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: contentMode)
-            } else if failed {
-                Image(systemName: "photo")
-                    .font(.title3)
-                    .foregroundStyle(Tokens.Palette.textMuted)
+        // The colour takes the size it is offered and the picture fills it as an overlay, so a
+        // wide picture cannot push its tile wider than the grid column it sits in.
+        placeholder
+            .overlay {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: contentMode)
+                } else if failed {
+                    Image(systemName: "photo")
+                        .font(.title3)
+                        .foregroundStyle(Tokens.Palette.textMuted)
+                }
             }
-        }
-        .clipped()
-        .accessibilityHidden(true)
-        .task(id: preview) {
-            guard let preview else { return }
-            let loaded = await StyleImages.shared.image(for: preview, api: app.backend?.webAPI)
-            if Task.isCancelled { return }
-            image = loaded
-            failed = loaded == nil
-        }
+            .clipped()
+            .accessibilityHidden(true)
+            .task(id: preview) {
+                guard let preview else { return }
+                let loaded = await StyleImages.shared.image(for: preview, api: app.backend?.webAPI)
+                if Task.isCancelled { return }
+                image = loaded
+                failed = loaded == nil
+            }
     }
 
     private var placeholder: Color {

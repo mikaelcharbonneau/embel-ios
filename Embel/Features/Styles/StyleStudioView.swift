@@ -46,6 +46,9 @@ struct StyleStudioView: View {
                             }
                     }
                     .presentationDetents([.medium, .large])
+                    // Opaque, so the board's dark Add images button does not show through the
+                    // sheet's glass as a smudge behind the source tabs.
+                    .presentationBackground(Tokens.Palette.bgPaper)
                     .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                 }
                 .alert("Leave without saving your latest changes?", isPresented: $confirmLeave) {
