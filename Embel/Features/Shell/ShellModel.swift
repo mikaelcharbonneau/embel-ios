@@ -42,7 +42,8 @@ final class ShellModel {
     @ObservationIgnored private var debugStartApplied = false
 
     /// Debug builds only: start on a given screen, for screenshots where nothing can tap.
-    /// `-EmbelDebugScreen projects|library|menu|brand` as a launch argument.
+    /// `-EmbelDebugScreen projects|library|menu|brand|panel` as a launch argument (on iPad, `menu`
+    /// opens the sidebar drawer and `panel` a brand with "the brand so far" showing).
     private func applyDebugStart() {
         guard !debugStartApplied else { return }
         debugStartApplied = true
@@ -50,7 +51,7 @@ final class ShellModel {
         case "projects": tab = .projects
         case "library": tab = .library
         case "menu": menuOpen = true
-        case "brand": if let first = brands.brands.first { open(first) }
+        case "brand", "panel": if let first = brands.brands.first { open(first) }
         default: break
         }
     }
