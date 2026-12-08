@@ -76,7 +76,8 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private var panes: some View {
-        if #available(iOS 27.1, *), wide {
+        // Beside the list only when there is a list: an empty or failed library is one message, not two.
+        if #available(iOS 27.1, *), wide, model.status == .loaded, !model.items.isEmpty {
             ArrangementView {
                 content
             } secondary: {
@@ -265,7 +266,9 @@ private struct AssetTile: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
+            // Inset, so a mark drawn to its edges doesn't touch the tile's.
             AssetPicture(version: entry.item.displayedVersion, side: 480)
+                .padding(Tokens.Space.s4)
                 .aspectRatio(1, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .background(Tokens.Palette.bgSunken)

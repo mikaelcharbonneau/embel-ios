@@ -53,7 +53,9 @@ struct BrandSoFarView: View {
                         .foregroundStyle(Tokens.Palette.textMuted)
                 }
             }
-            .padding(Tokens.Space.s6)
+            // The conversation's own padding, so the first lines of the two panes line up.
+            .padding(.horizontal, Tokens.Space.s6)
+            .padding(.vertical, Tokens.Space.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Tokens.Palette.bgCanvas)
