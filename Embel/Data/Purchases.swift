@@ -48,6 +48,9 @@ final class Purchases {
     private(set) var productsFailed = false
     /// The last plan the server recorded outside a screen's own purchase (a renewal, an approval).
     private(set) var lastRecorded: BillingSummary?
+    /// Purchases Apple confirmed that the server hasn't recorded yet, by transaction id. While any
+    /// wait, Plans offers Restore purchases instead of buying again.
+    private(set) var unrecorded: Set<UInt64> = []
     @ObservationIgnored private var api: EmbelWebAPI?
     @ObservationIgnored private var listener: Task<Void, Never>?
 
@@ -120,14 +123,26 @@ final class Purchases {
     }
 
     private func record(_ transaction: Transaction, jws: String, workspaceId: String) async throws -> BillingSummary {
-        guard let api else { throw AppleTransactionFailure(status: nil, code: nil) }
+        guard let api else {
+            unrecorded.insert(transaction.id)
+            throw AppleTransactionFailure(status: nil, code: nil)
+        }
         do {
             let billing = try await api.recordAppleTransaction(jws, workspaceId: workspaceId)
             await transaction.finish()
+            unrecorded.remove(transaction.id)
             return billing
         } catch let failure as AppleTransactionFailure {
-            if failure.definite { await transaction.finish() }
+            if failure.definite {
+                await transaction.finish()
+                unrecorded.remove(transaction.id)
+            } else {
+                unrecorded.insert(transaction.id)
+            }
             throw failure
+        } catch {
+            unrecorded.insert(transaction.id)
+            throw error
         }
     }
 

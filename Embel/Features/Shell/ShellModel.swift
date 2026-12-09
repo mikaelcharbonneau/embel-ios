@@ -45,6 +45,9 @@ final class ShellModel {
     /// no account, for looking at layouts. Nothing in it can be saved or sent.
     static var debugSample: Bool { UserDefaults.standard.bool(forKey: "EmbelDebugSample") }
 
+    /// The made-up workspace's id: a UUID like real ones, so a StoreKit test purchase can carry it.
+    static let sampleWorkspaceId = "00000000-0000-4000-8000-000000000001"
+
     @ObservationIgnored private var debugStartApplied = false
 
     /// Debug builds only: start on a given screen, for screenshots where nothing can tap.

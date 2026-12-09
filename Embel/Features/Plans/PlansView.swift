@@ -190,7 +190,7 @@ struct PlansView: View {
                 }
             }
             .buttonStyle(EmbelButtonStyle(variant: plan == "pro" && store == nil ? .primary : .secondary))
-            .disabled(buying != nil || restoring)
+            .disabled(buying != nil || restoring || !purchases.unrecorded.isEmpty)
         }
     }
 
@@ -251,7 +251,7 @@ struct PlansView: View {
         #if DEBUG
         if ShellModel.debugSample {
             // Debug builds only: no account, so a made-up Free workspace, as on the other screens.
-            workspace = WorkspaceSummary(id: "sample", name: "Sample workspace", role: "owner", first: true, memberCount: 1)
+            workspace = WorkspaceSummary(id: ShellModel.sampleWorkspaceId, name: "Sample workspace", role: "owner", first: true, memberCount: 1)
             billing = BillingSummary(
                 planId: "free", balance: 30, periodEnd: "2026-12-31T00:00:00Z", subscription: nil,
                 workspace: nil, plans: nil, store: nil)
