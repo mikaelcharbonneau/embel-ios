@@ -65,6 +65,23 @@ final class EmbelWebAPI: Sendable {
         return answer.conversation
     }
 
+    /// Try again: asks Embel again for the open turn, as a new turn. It starts no AI work itself;
+    /// the new turn is asked for like any other.
+    func retry(projectId: String, turnId: String, revision: Int) async throws -> BrandConversation {
+        let body = AdvanceBody(turnId: turnId, expectedRevision: revision)
+        let answer: ConversationResponse = try await send(
+            "POST", "/api/app/brands/\(projectId)/retry", body: body
+        )
+        return answer.conversation
+    }
+
+    /// Rates one of Embel's replies "up" or "down", or clears the rating with nil.
+    func rateReply(projectId: String, turnId: String, rating: String?) async throws {
+        let _: ReplyFeedbackAnswer = try await send(
+            "PUT", "/api/projects/\(projectId)/reply-feedback", body: ReplyFeedbackBody(turnId: turnId, rating: rating)
+        )
+    }
+
     // MARK: Projects (rename, delete, restore)
 
     /// The brand's latest saved state (`GET /api/projects/{id}`).
@@ -724,6 +741,21 @@ private struct AdvanceBody: Encodable {
     let turnId: String
     let expectedRevision: Int
 }
+
+/// The rating is always sent, as null when it is cleared.
+private struct ReplyFeedbackBody: Encodable {
+    let turnId: String
+    let rating: String?
+
+    enum CodingKeys: String, CodingKey { case turnId, rating }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(turnId, forKey: .turnId)
+        try container.encode(rating, forKey: .rating)
+    }
+}
+private struct ReplyFeedbackAnswer: Decodable { let turnId: String }
 
 private struct AttestKeyBody: Encodable {
     let keyId: String
