@@ -171,6 +171,35 @@ struct RevealText: View {
     }
 }
 
+/// The options of a question that arrived while the conversation was open follow Embel's reply in:
+/// they fade and rise 8 points over 300 ms, 80 ms behind it, as on the web (its docs/motion.md,
+/// "Results arriving"). Options that were already there when the conversation was opened are
+/// simply there. With Reduce Motion they fade in with the reply, with no delay and no movement.
+struct ArrivesAfterReply: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown: Bool
+
+    init(arrived: Bool) {
+        _shown = State(initialValue: !arrived)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 8)
+            .onAppear {
+                guard !shown else { return }
+                let motion = reduceMotion ? Tokens.Motion.fade : Tokens.Motion.arrive.delay(Tokens.Motion.afterReply)
+                withAnimation(motion) { shown = true }
+            }
+    }
+}
+
+extension View {
+    /// See `ArrivesAfterReply`.
+    func arrivesAfterReply(_ arrived: Bool) -> some View { modifier(ArrivesAfterReply(arrived: arrived)) }
+}
+
 /// Copy, Try again and thumbs up or down, under one of Embel's replies.
 struct ReplyActions: View {
     let text: String
