@@ -164,7 +164,8 @@ struct ProjectFailureAlert: ViewModifier {
 
     private var title: String {
         guard let failure = model.failure else { return "" }
-        return failure.deleting ? "“\(failure.name)” wasn’t deleted" : "“\(failure.name)” wasn’t restored"
+        let name = Wording.shortened(failure.name)
+        return failure.deleting ? "“\(name)” wasn’t deleted" : "“\(name)” wasn’t restored"
     }
 }
 

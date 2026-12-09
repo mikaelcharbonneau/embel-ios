@@ -211,6 +211,7 @@ struct LibraryView: View {
                         Text(brand.name)
                             .font(.embelTitleMedium)
                             .foregroundStyle(Tokens.Palette.text)
+                            .lineLimit(2)
                             .accessibilityAddTraits(.isHeader)
                         ForEach(brand.sections, id: \.section) { section in
                             VStack(alignment: .leading, spacing: Tokens.Space.s2) {

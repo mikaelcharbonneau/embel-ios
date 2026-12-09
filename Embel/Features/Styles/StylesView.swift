@@ -32,7 +32,7 @@ final class StylesModel {
             changes.style = StyleChanges.Fields(name: trimmed)
             _ = try await api.saveStyle(id: style.id, changes: changes)
         } catch {
-            problem = "“\(style.name)” couldn’t be renamed. Try again."
+            problem = "“\(Wording.shortened(style.name))” couldn’t be renamed. Try again."
         }
         await reload(using: api)
     }
@@ -42,7 +42,7 @@ final class StylesModel {
         do {
             _ = try await api.duplicateStyle(id: style.id, copyId: UUID().uuidString.lowercased())
         } catch {
-            problem = "“\(style.name)” couldn’t be duplicated. Try again."
+            problem = "“\(Wording.shortened(style.name))” couldn’t be duplicated. Try again."
         }
         await reload(using: api)
     }
@@ -53,7 +53,7 @@ final class StylesModel {
             try await api.deleteStyle(id: style.id)
             styles.removeAll { $0.id == style.id }
         } catch {
-            problem = "“\(style.name)” couldn’t be deleted. Try again."
+            problem = "“\(Wording.shortened(style.name))” couldn’t be deleted. Try again."
         }
         await reload(using: api)
     }
@@ -154,7 +154,7 @@ struct StylesView: View {
                 }
             }
             .confirmationDialog(
-                deleting.map { "Delete “\($0.name)”?" } ?? "",
+                deleting.map { "Delete “\(Wording.shortened($0.name))”?" } ?? "",
                 isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                 titleVisibility: .visible
             ) {

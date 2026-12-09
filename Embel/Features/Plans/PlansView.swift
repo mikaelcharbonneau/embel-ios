@@ -98,7 +98,7 @@ struct PlansView: View {
             Text("\(billing.planName) plan")
                 .font(.embelTitleMedium)
                 .foregroundStyle(Tokens.Palette.text)
-            Text(monthly.map { "\(left) of \($0) credits left" } ?? "\(left) credits left")
+            Text(monthly.map { "\(left) of \(Wording.counted($0, "credit", "credits")) left" } ?? "\(Wording.counted(left, "credit", "credits")) left")
                 .font(.embelBody)
                 .foregroundStyle(Tokens.Palette.text)
             Text(renewal(billing))

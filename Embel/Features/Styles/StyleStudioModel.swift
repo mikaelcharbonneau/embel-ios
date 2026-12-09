@@ -489,7 +489,7 @@ final class StyleStudioModel {
             if selectedId == picture.id { selectedId = nil }
             notice = code == "style_full"
                 ? "A moodboard holds up to \(StyleLimits.maxImages) images. Remove one to add another."
-                : "“\(picture.label)” couldn’t be added. Try another picture."
+                : "“\(Wording.shortened(picture.label))” couldn’t be added. Try another picture."
         default:
             stop(error)
         }

@@ -60,7 +60,7 @@ struct PadSidebar: View {
             sectionRow("Settings", systemImage: "gearshape", tab: .settings)
             if !collapsed, let credits = shell.credits {
                 Button { shell.openPlans(); went() } label: {
-                    Text("\(credits.balance == 1 ? "1 credit left" : "\(credits.balance) credits left") · \(credits.planName) plan")
+                    Text("\(Wording.counted(credits.balance, "credit", "credits")) left · \(credits.planName) plan")
                         .font(.embelSmall)
                         .foregroundStyle(Tokens.Palette.textMuted)
                         .padding(.horizontal, Tokens.Space.s3)
@@ -256,7 +256,7 @@ struct PadSidebar: View {
 
     /// A name's first letter on a small square, standing in for a picture.
     private func initial(of name: String) -> some View {
-        Text(name.prefix(1).uppercased())
+        Text(Wording.initial(of: name))
             .font(.embelSmall.weight(.medium))
             .foregroundStyle(Tokens.Palette.text)
             .frame(width: 28, height: 28)

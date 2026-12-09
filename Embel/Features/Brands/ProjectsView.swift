@@ -84,7 +84,7 @@ struct ProjectsView: View {
                     }
                 }
                 .alert(
-                    "Delete “\(confirmingDelete?.name ?? "")”?",
+                    "Delete “\(Wording.shortened(confirmingDelete?.name ?? ""))”?",
                     isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } }),
                     presenting: confirmingDelete
                 ) { brand in
@@ -146,7 +146,7 @@ struct ProjectsView: View {
         ScrollView {
             if let notice = lifecycle.notice, notice.deleted {
                 ProjectNoticeBar(
-                    text: "“\(notice.name)” moved to Deleted projects.",
+                    text: "“\(Wording.shortened(notice.name))” moved to Deleted projects.",
                     action: "View deleted projects",
                     onAction: {
                         lifecycle.notice = nil

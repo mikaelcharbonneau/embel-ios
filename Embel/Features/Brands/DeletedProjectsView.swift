@@ -184,7 +184,7 @@ struct DeletedProjectsView: View {
         ScrollView {
             if let notice = lifecycle.notice {
                 ProjectNoticeBar(
-                    text: "“\(notice.name)” restored.",
+                    text: "“\(Wording.shortened(notice.name))” restored.",
                     action: "Open project",
                     onAction: {
                         lifecycle.notice = nil

@@ -87,7 +87,7 @@ struct MenuView: View {
                     // As on the website, the credits row opens Plans.
                     Button { shell.openPlans() } label: {
                         EmbelGroupRow(
-                            title: credits.balance == 1 ? "1 credit left this month" : "\(credits.balance) credits left this month",
+                            title: "\(Wording.counted(credits.balance, "credit", "credits")) left this month",
                             value: "\(credits.planName) plan",
                             showsChevron: true
                         )
