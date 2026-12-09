@@ -18,7 +18,8 @@ struct JSONValueTests {
 
     @Test("What is read is written back unchanged, so a rename loses nothing")
     func roundTrip() throws {
-        let text = #"{"selectedName": "Kestrel", "palette": [{"hex": "#112233", "weight": 0.25}], "flags": {"vector": false, "count": 0}, "note": null, "empty": [], "nested": [[1, 2], []]}"#
+        // Two pound signs: the color "#112233" would end a string delimited by one.
+        let text = ##"{"selectedName": "Kestrel", "palette": [{"hex": "#112233", "weight": 0.25}], "flags": {"vector": false, "count": 0}, "note": null, "empty": [], "nested": [[1, 2], []]}"##
         let value = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
         let again = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
         #expect(again == value)
