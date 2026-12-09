@@ -17,6 +17,9 @@ struct BrandConversationView: View {
     @State private var attachNote: String?
     /// Set beside the iPad sidebar.
     @Environment(PadChrome.self) private var pad: PadChrome?
+    /// The conversation shows its end, so new content is followed (otherwise Jump to latest shows).
+    @State private var atEnd = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         panes
@@ -90,18 +93,36 @@ struct BrandConversationView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .modifier(OpensAtLatest())
-                // Whenever the conversation changes (a message sent, Embel's reply arriving), bring the
-                // start of the newest part into view, so a long reply is read from its top.
-                .onChange(of: model.conversation) { _, conversation in
-                    guard let last = conversation?.items.last else { return }
+                .modifier(FollowsEnd(atEnd: $atEnd))
+                // When the conversation gains a part or its newest part changes (a message sent, Embel's
+                // reply arriving), bring the start of that part into view, so a long reply is read from
+                // its top. Only while the person is at the end: someone reading higher up stays there
+                // and gets Jump to latest.
+                .onChange(of: followKey) { _, _ in
+                    guard atEnd, let last = model.conversation?.items.last else { return }
                     withAnimation { proxy.scrollTo(last.id, anchor: .top) }
                 }
+                .overlay(alignment: .bottom) {
+                    if !atEnd, model.phase == .ready {
+                        JumpToLatest {
+                            withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+                        }
+                    }
+                }
+                .animation(.snappy(duration: 0.2), value: atEnd)
             }
             .background(Tokens.Palette.bgCanvas)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 answerBar(optionsLimit: page.size.height * PinnedOptions.share)
             }
         }
+    }
+
+    /// What changes when there is something new to follow: the newest part, and how far it is.
+    private var followKey: String {
+        guard let last = model.conversation?.items.last else { return "" }
+        if case .turn(let turn) = last { return "\(last.id):\(turn.status.rawValue)" }
+        return last.id
     }
 
     private var name: String { model.conversation?.title ?? title }
@@ -114,7 +135,7 @@ struct BrandConversationView: View {
         if model.phase == .ready, let conversation = model.conversation, conversation.stage != nil {
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                 PinnedOptions(conversation: conversation, model: model, limit: optionsLimit)
-                if model.sending { Working(text: model.filesStatus ?? "Sending…") }
+                if model.sending { ShimmerText(text: model.filesStatus ?? "Sending…") }
                 EmbelComposer(
                     text: $reply,
                     placeholder: "Reply in your own words, or ask a question…",
@@ -228,10 +249,11 @@ struct BrandConversationView: View {
             if let conversation = model.conversation {
                 let earlier = StepLabel.previousStages(in: conversation.items)
                 ForEach(conversation.items) { item in
-                    switch item {
-                    case .user(_, let text):
-                        UserBubble(text: text)
-                    case .turn(let turn):
+                    Group {
+                        switch item {
+                        case .user(_, let text):
+                            UserBubble(text: text)
+                        case .turn(let turn):
                         TurnView(
                             turn: turn,
                             open: conversation.open?.turnId == turn.id ? conversation.open : nil,
@@ -243,8 +265,12 @@ struct BrandConversationView: View {
                             ),
                             model: model
                         )
+                        }
                     }
+                    // New parts slide in a little as they arrive.
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
                 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: conversation.items.map(\.id))
                 footer(conversation)
             }
         }
@@ -259,6 +285,9 @@ struct BrandConversationView: View {
     @ViewBuilder private func footer(_ conversation: BrandConversation) -> some View {
         if let error = model.actionError {
             EmbelErrorMessage(text: error)
+        }
+        if let error = model.feedbackError {
+            Note(text: error)
         }
         if conversation.open == nil {
             Note(text: conversation.stage == nil
@@ -280,6 +309,8 @@ private struct TurnView: View {
     let model: BrandConversationModel
     /// On a regular iPhone the options still to answer sit above the reply box, not in the conversation.
     @Environment(\.pinsOptions) private var pinsOptions
+    /// When this turn was first seen working here, for the thinking panel's timer.
+    @State private var since = Date.now
 
     private var isOpen: Bool { open != nil }
     /// A typed reply is read by Embel, whatever the step: say that, not the step's own work.
@@ -304,7 +335,7 @@ private struct TurnView: View {
             }
             switch turn.status {
             case .working:
-                Working(text: workingText)
+                ThinkingPanel(live: true, label: workingText, startedAt: since, parts: turn.thoughts ?? [])
             case .notStarted:
                 if isOpen {
                     if model.sending {
@@ -316,17 +347,33 @@ private struct TurnView: View {
                     }
                 }
             case .failed:
-                Note(text: "This step didn’t finish, and its credits were returned. Open this brand in Embel on the web to try it again.")
+                ThinkingPanel(live: false, seconds: turn.thoughtSeconds, parts: turn.thoughts ?? [])
+                Note(text: "This step didn’t finish, and its credits were returned.")
+                if model.canRetry(turn) {
+                    Button("Try again") { Task { await model.retry(turn) } }
+                        .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                        .disabled(model.working)
+                        .fixedSize()
+                }
             case .answered:
-                if let reply = turn.reply { replyBody(reply) }
+                ThinkingPanel(live: false, seconds: turn.thoughtSeconds, parts: turn.thoughts ?? [])
+                if let reply = turn.reply {
+                    replyBody(reply)
+                    ReplyActions(
+                        text: [reply.message, reply.question].compactMap { $0 }.joined(separator: "\n\n"),
+                        rating: model.rating(of: turn),
+                        onRate: { thumb in Task { await model.rate(turn, thumb) } },
+                        onRetry: model.canRetry(turn) ? { Task { await model.retry(turn) } } : nil,
+                        retryDisabled: model.working
+                    )
+                }
             }
         }
     }
 
     @ViewBuilder private func replyBody(_ reply: GuidedReply) -> some View {
-        Text(reply.message)
-            .font(.embelBody)
-            .foregroundStyle(Tokens.Palette.text)
+        // A reply that arrived while the conversation was open appears word by word, once.
+        RevealText(text: reply.message, animate: model.arrived.contains(turn.id))
         if let question = reply.question {
             Text(question)
                 .font(.embelTitleSmall)
@@ -428,13 +475,8 @@ private struct Working: View {
     let text: String
 
     var body: some View {
-        HStack(spacing: Tokens.Space.s3) {
-            ProgressView()
-            Text(text)
-                .font(.embelSmall)
-                .foregroundStyle(Tokens.Palette.textMuted)
-        }
-        .accessibilityElement(children: .combine)
+        ShimmerText(text: text)
+            .accessibilityElement(children: .combine)
     }
 }
 

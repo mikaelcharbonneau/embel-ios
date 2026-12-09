@@ -40,6 +40,13 @@ final class BrandConversationModel {
     @ObservationIgnored private var uploaded: [UUID: String] = [:]
     /// What is happening to attached pictures, for the line above the reply box.
     private(set) var filesStatus: String?
+    /// Ratings changed here and not yet confirmed (or confirmed since the last reading), by turn.
+    /// `.some(nil)` is a cleared rating.
+    private(set) var ratings: [String: String?] = [:]
+    /// A rating could not be saved.
+    private(set) var feedbackError: String?
+    /// Turns whose reply arrived while the conversation was open: shown word by word, once.
+    private(set) var arrived: Set<String> = []
 
     /// A brand started from the person's first message.
     init(prompt: String, attachments: [AttachedPicture] = [], api: EmbelWebAPI?) {
@@ -62,6 +69,62 @@ final class BrandConversationModel {
     /// Turns whose reply was already applied here: at most one advance each, so a reply that
     /// keeps asking to be applied cannot loop.
     @ObservationIgnored private var advanced: Set<String> = []
+
+    /// This person's rating of a reply, with any change made here.
+    func rating(of turn: BrandConversation.Turn) -> String? {
+        if let changed = ratings[turn.id] { return changed }
+        return turn.feedback
+    }
+
+    /// Thumbs up or down on one of Embel's replies; the same thumb again clears it. Shown at once,
+    /// and put back as it was when it could not be saved.
+    func rate(_ turn: BrandConversation.Turn, _ thumb: String) async {
+        guard let api, let projectId else { return }
+        let previous = rating(of: turn)
+        let next: String? = previous == thumb ? nil : thumb
+        ratings[turn.id] = .some(next)
+        feedbackError = nil
+        do {
+            try await api.rateReply(projectId: projectId, turnId: turn.id, rating: next)
+        } catch is CancellationError {
+            ratings[turn.id] = .some(previous)
+        } catch {
+            ratings[turn.id] = .some(previous)
+            feedbackError = "Your feedback couldn’t be saved. Try again."
+        }
+    }
+
+    /// Try again: asks Embel the open question again, as a new turn, for its credits like the first
+    /// ask. The earlier reply stays in the conversation.
+    func retry(_ turn: BrandConversation.Turn) async {
+        await act { [self] api, projectId in
+            guard let revision = conversation?.revision else { return }
+            conversation = try await api.retry(projectId: projectId, turnId: turn.id, revision: revision)
+        }
+    }
+
+    /// Whether Try again is offered under a turn: the open turn, once Embel finished it, before the
+    /// interview is complete.
+    func canRetry(_ turn: BrandConversation.Turn) -> Bool {
+        guard let conversation, conversation.stage != "complete", conversation.open?.turnId == turn.id else { return false }
+        return turn.status == .answered || turn.status == .failed
+    }
+
+    /// A newer reading of the conversation: notes which replies arrived in it.
+    private func received(_ next: BrandConversation) {
+        if let previous = conversation {
+            var waiting: Set<String> = []
+            for case .turn(let turn) in previous.items where turn.status != .answered { waiting.insert(turn.id) }
+            for case .turn(let turn) in next.items where turn.status == .answered && waiting.contains(turn.id) {
+                arrived.insert(turn.id)
+            }
+        }
+        // A rating read from the server is the truth again.
+        for case .turn(let turn) in next.items where ratings[turn.id] == .some(turn.feedback) {
+            ratings[turn.id] = nil
+        }
+        conversation = next
+    }
 
     /// A request is on its way or Embel is working on the open turn: nothing can be sent.
     var working: Bool { sending || conversation?.open?.next == .wait }
@@ -203,10 +266,10 @@ final class BrandConversationModel {
             case .wait:
                 // Read every few seconds while Embel works, as the website does.
                 try await Task.sleep(for: .seconds(3))
-                conversation = try await api.conversation(projectId: projectId)
+                received(try await api.conversation(projectId: projectId))
             case .advance:
                 guard advanced.insert(open.turnId).inserted, let revision = conversation?.revision else { return }
-                conversation = try await api.advance(projectId: projectId, turnId: open.turnId, revision: revision)
+                received(try await api.advance(projectId: projectId, turnId: open.turnId, revision: revision))
             case .ask:
                 guard mayAsk, asked.insert(open.turnId).inserted else { return }
                 sending = true

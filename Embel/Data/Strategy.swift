@@ -76,6 +76,13 @@ struct BrandConversation: Decodable, Hashable {
         let reply: GuidedReply?
         /// The options the person chose under this turn, once they answered it.
         let chosenOptionIds: [String]?
+        /// Embel's thoughts on this turn (summaries of its reasoning), live while it works.
+        /// Absent from older servers.
+        let thoughts: [ThoughtPart]?
+        /// How long Embel thought, once its work finished.
+        let thoughtSeconds: Int?
+        /// This person's rating of the reply: "up", "down" or nil.
+        let feedback: String?
     }
 
     var openTurn: Turn? { turn(open?.turnId) }
@@ -86,6 +93,13 @@ struct BrandConversation: Decodable, Hashable {
         for case .turn(let turn) in items where turn.id == id { return turn }
         return nil
     }
+}
+
+/// One of Embel's thoughts: an optional heading ("Comparing brands") and its text. Model text,
+/// shown as plain text.
+struct ThoughtPart: Decodable, Hashable {
+    let title: String?
+    let text: String
 }
 
 /// Embel's reply in the brand conversation (`guidedReplySchema` in the web app).
