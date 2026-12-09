@@ -140,7 +140,7 @@ final class EmbelBackend: Sendable {
     /// read as the web app's Projects page (`src/server/data/project-pages.ts`).
     func brands(in workspace: Workspace, after cursor: BrandCursor?, limit: Int = 50) async throws -> BrandPage {
         var query = client.from("projects")
-            .select("id,owner_id,title,current_revision,created_at")
+            .select("id,owner_id,title,current_revision,lifecycle_version,created_at")
             .eq("owner_id", value: workspace.id)
             .is("deleted_at", value: nil)
             .is("deletion_requested_at", value: nil)
@@ -168,7 +168,9 @@ final class EmbelBackend: Sendable {
                 name: detail?.name ?? row.title,
                 idea: detail?.idea,
                 createdAt: Timestamps.date(from: row.created_at),
-                cursor: BrandCursor(createdAt: row.created_at, id: row.id)
+                cursor: BrandCursor(createdAt: row.created_at, id: row.id),
+                revision: row.current_revision,
+                lifecycleVersion: row.lifecycle_version
             )
         }
         return BrandPage(brands: brands, next: rows.count > limit ? brands.last?.cursor : nil)
@@ -245,6 +247,7 @@ private struct ProjectRow: Decodable {
     let owner_id: String
     let title: String
     let current_revision: Int
+    let lifecycle_version: Int
     let created_at: String
 }
 

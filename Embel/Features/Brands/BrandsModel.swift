@@ -83,4 +83,16 @@ final class BrandsModel {
             loadMoreFailed = true
         }
     }
+
+    /// Shows a name saved with Rename at once, everywhere the brand is listed.
+    func renamed(_ id: String, to name: String, revision: Int) {
+        guard let index = brands.firstIndex(where: { $0.id == id }) else { return }
+        brands[index].name = name
+        brands[index].revision = max(brands[index].revision, revision)
+    }
+
+    /// Takes a brand that moved to Deleted projects off the list.
+    func removed(_ id: String) {
+        brands.removeAll { $0.id == id }
+    }
 }
