@@ -17,10 +17,18 @@ struct ForgotPasswordView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Space.s6) {
-                Text(sent ? "Check your email" : "Reset your password")
-                    .font(.embelTitleLarge)
-                    .foregroundStyle(Tokens.Palette.text)
-                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: Tokens.Space.s4) {
+                    Image("EmbelMark")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 32, height: 32)
+                        .foregroundStyle(Tokens.Palette.text)
+                        .accessibilityHidden(true)
+                    Text(sent ? "Check your email" : "Reset your password")
+                        .font(.embelTitleLarge)
+                        .foregroundStyle(Tokens.Palette.text)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 if sent {
                     EmbelNotice(text: "If an account uses this address, a reset link will arrive shortly. Open it on this device. The link works once and expires after a short time. Check your spam folder too.")
                     Button("Send another link") { sent = false }

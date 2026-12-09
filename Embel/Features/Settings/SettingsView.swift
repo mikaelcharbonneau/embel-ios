@@ -51,8 +51,18 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { Self.hideKeyboard() }
+            }
+        }
         .background(Tokens.Palette.bgCanvas)
         .navigationTitle("Settings")
+    }
+
+    private static func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
 

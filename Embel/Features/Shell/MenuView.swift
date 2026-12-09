@@ -95,12 +95,31 @@ struct MenuView: View {
                     .buttonStyle(EmbelRowButtonStyle())
                 }
             }
+        } else if loading {
+            placeholderGroup("Workspace", rows: 2)
         }
+    }
+
+    /// Before the workspace has loaded: grey rows in place of its groups, so Account doesn't jump.
+    private var loading: Bool { shell.brands.status == .loading && shell.brands.workspace == nil }
+
+    private func placeholderGroup(_ title: String, rows: Int) -> some View {
+        EmbelGroup(title: title) {
+            ForEach(0..<rows, id: \.self) { index in
+                if index > 0 { EmbelGroupDivider() }
+                EmbelGroupRow(title: "Loading this workspace", subtitle: "Please wait")
+            }
+        }
+        .redacted(reason: .placeholder)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading \(title.lowercased())")
     }
 
     @ViewBuilder private var recentGroup: some View {
         let recent = Array(shell.brands.brands.prefix(Self.recentCount))
-        if !recent.isEmpty {
+        if loading {
+            placeholderGroup("Recent projects", rows: 3)
+        } else if !recent.isEmpty {
             EmbelGroup(title: "Recent projects") {
                 ForEach(Array(recent.enumerated()), id: \.element.id) { index, brand in
                     if index > 0 { EmbelGroupDivider() }
