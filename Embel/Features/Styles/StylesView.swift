@@ -72,6 +72,10 @@ struct StylesView: View {
     @State private var newName = ""
     @State private var deleting: CustomStyleSummary?
     @State private var saved = false
+    /// How many styles this device last saw here. While the list loads, that many placeholder cards
+    /// hold their place, so the card that creates a style does not move from under a finger when
+    /// the styles arrive.
+    @AppStorage("embel.styles.count") private var lastCount = 0
 
     private var api: EmbelWebAPI? { app.backend?.webAPI }
 
@@ -104,6 +108,13 @@ struct StylesView: View {
                                 .contextMenu { menu(for: style) }
                                 .accessibilityHint("Opens the style")
                         }
+                        if model.status == .loading, model.styles.isEmpty {
+                            ForEach(0..<min(lastCount, 12), id: \.self) { _ in
+                                PlaceholderStyleCard()
+                                    .redacted(reason: .placeholder)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         PlaceholderStyleCard()
                         Button { create() } label: { CreateStyleCard() }
                             .buttonStyle(.plain)
@@ -121,6 +132,12 @@ struct StylesView: View {
             .toolbar { MenuToolbarItem(shell: shell) }
             .refreshable { await model.reload(using: api) }
             .task { await model.reload(using: api) }
+            .onChange(of: model.status) { _, status in
+                if status == .loaded { lastCount = model.styles.count }
+            }
+            .onChange(of: model.styles.count) { _, count in
+                if model.status == .loaded { lastCount = count }
+            }
             .fullScreenCover(item: $studio) { session in
                 StyleStudioView(model: session.model) { didSave in
                     studio = nil

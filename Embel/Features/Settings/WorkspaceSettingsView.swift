@@ -152,13 +152,17 @@ struct WorkspaceSettingsView: View {
                 }
                 .padding(.horizontal, -Tokens.Space.s4)
                 if let renewal = renewal(billing) { SettingsNote(text: renewal) }
-                if !isOwner { SettingsNote(text: "Only the workspace owner can change the plan.") }
-                NavigationLink("See plans") { PlansView(shell: shell) }
-                    .buttonStyle(EmbelButtonStyle(variant: .secondary))
-                    .fixedSize()
             } else {
-                ProgressView().accessibilityLabel("Loading the plan")
+                // The three rows hold their place while the plan is read, so Members and the owner's
+                // buttons under this section do not move when it arrives.
+                EmbelLoadingRows(label: "Loading the plan")
+                    .padding(.horizontal, -Tokens.Space.s4)
             }
+            // Neither depends on what is being read, so both are in place from the start.
+            if !isOwner { SettingsNote(text: "Only the workspace owner can change the plan.") }
+            NavigationLink("See plans") { PlansView(shell: shell) }
+                .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                .fixedSize()
         }
     }
 
@@ -201,7 +205,9 @@ struct WorkspaceSettingsView: View {
                         .fixedSize()
                 }
             } else {
-                ProgressView().accessibilityLabel("Loading members")
+                // One row for each person the workspace is already known to have.
+                EmbelLoadingRows(label: "Loading members", count: workspace.memberCount, subtitles: true)
+                    .padding(.horizontal, -Tokens.Space.s4)
             }
         }
     }
