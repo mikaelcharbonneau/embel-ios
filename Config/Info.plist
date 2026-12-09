@@ -16,6 +16,18 @@
 	<!-- The app only uses the system's HTTPS and hashing, which are exempt from export paperwork. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- Confirmation and password reset emails link back to the app (embel://auth-callback). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.embel.ios.auth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>embel</string>
+			</array>
+		</dict>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

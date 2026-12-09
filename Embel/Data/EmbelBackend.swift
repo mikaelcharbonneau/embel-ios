@@ -44,6 +44,52 @@ final class EmbelBackend: Sendable {
         return session.user.email ?? email
     }
 
+    // MARK: Email accounts
+
+    /// Creates an account with an email and password, as the website's Create account does. A
+    /// confirmation email goes out with a link back to this app. An address that already has an
+    /// account gets the same answer as a new one, so the app never tells whether an account exists.
+    func signUp(email: String, password: String) async throws -> SignUpOutcome {
+        do {
+            let response = try await client.auth.signUp(email: email, password: password, redirectTo: Self.providerRedirect)
+            guard case .session(let session) = response else { return .confirmationRequired }
+            // The same rule as signing in: no session without a confirmed email address.
+            guard session.user.emailConfirmedAt != nil else {
+                try? await client.auth.signOut(scope: .local)
+                return .confirmationRequired
+            }
+            return .signedIn(email: session.user.email ?? email)
+        } catch let error as AuthError where error.errorCode == .userAlreadyExists || error.errorCode == .emailExists {
+            return .confirmationRequired
+        }
+    }
+
+    /// Sends the sign-up confirmation email again. Succeeds whether or not the address has an account.
+    func resendConfirmation(email: String) async throws {
+        try await client.auth.resend(email: email, type: .signup, emailRedirectTo: Self.providerRedirect)
+    }
+
+    /// Emails a link for choosing a new password. Succeeds whether or not the address has an account.
+    func requestPasswordReset(email: String) async throws {
+        try await client.auth.resetPasswordForEmail(email, redirectTo: Self.providerRedirect)
+    }
+
+    /// Finishes an email link (a confirmation or a password reset) opened on this device: the link
+    /// carries a one-time code that only the app that asked for it can exchange for a session.
+    func finishEmailLink(_ url: URL) async throws -> String {
+        let session = try await client.auth.session(from: url)
+        guard session.user.emailConfirmedAt != nil else {
+            try? await client.auth.signOut(scope: .local)
+            throw BackendError.emailNotConfirmed
+        }
+        return session.user.email ?? ""
+    }
+
+    /// Sets a new password for the signed-in account (after a password reset link).
+    func updatePassword(_ password: String) async throws {
+        _ = try await client.auth.update(user: UserAttributes(password: password))
+    }
+
     /// The sign-in services switched on in the Supabase project ("google", "apple"), read from its
     /// public settings as the web app does. Uncertain means none: their buttons are then not shown.
     func enabledProviders() async -> Set<String> {
@@ -211,6 +257,12 @@ final class EmbelBackend: Sendable {
     }
 }
 
+enum SignUpOutcome: Equatable {
+    case signedIn(email: String)
+    /// A confirmation email is on its way (or the address already has an account).
+    case confirmationRequired
+}
+
 enum BackendError: Error {
     case noWorkspace
     case emailNotConfirmed
@@ -226,6 +278,32 @@ func isWrongCredentials(_ error: Error) -> Bool {
 func isEmailNotConfirmed(_ error: Error) -> Bool {
     if case BackendError.emailNotConfirmed = error { return true }
     return (error as? AuthError)?.errorCode == .emailNotConfirmed
+}
+
+/// True when Supabase refused an account request because too many were made.
+func isRateLimited(_ error: Error) -> Bool {
+    let code = (error as? AuthError)?.errorCode
+    return code == .overRequestRateLimit || code == .overEmailSendRateLimit
+}
+
+/// The words for a refused account request (create account, reset password, new password), as the
+/// website says them; `nil` when the cause isn't one of these.
+func accountRequestMessage(_ error: Error) -> String? {
+    guard let code = (error as? AuthError)?.errorCode else { return nil }
+    switch code {
+    case .overRequestRateLimit, .overEmailSendRateLimit:
+        return "Too many account attempts. Wait a little before trying again."
+    case .weakPassword:
+        return "Choose a stronger password. Avoid common passwords and ones exposed in data breaches."
+    case .samePassword:
+        return "Choose a password you haven’t used for this account."
+    case .captchaFailed:
+        return "The security check didn’t pass. Please try again."
+    case .signupDisabled:
+        return "Account creation is unavailable right now. Please try again shortly."
+    default:
+        return nil
+    }
 }
 
 /// True when the person closed the sign-in sheet themselves.

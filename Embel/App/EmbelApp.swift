@@ -36,6 +36,8 @@ struct RootView: View {
                 #if DEBUG
                 if ShellModel.debugSample {
                     AppShell(account: Account(email: "sample@example.com"))
+                } else if UserDefaults.standard.string(forKey: "EmbelDebugAuth") == "newpassword" {
+                    NewPasswordView(account: Account(email: "sample@example.com"))
                 } else {
                     SignInView()
                 }
@@ -46,9 +48,13 @@ struct RootView: View {
                 AppShell(account: account)
                     // A different account starts with fresh lists.
                     .id(account.email)
+            case .choosingPassword(let account):
+                NewPasswordView(account: account)
             }
         }
         .task { await model.start() }
+        // Confirmation and password reset emails link back here (embel://auth-callback).
+        .onOpenURL { url in Task { await model.openEmailLink(url) } }
         // Known from the first screen on, for the pages that lay out differently on iPhone Duo.
         .onHingeFound()
     }
