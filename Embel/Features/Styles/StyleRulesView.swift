@@ -132,7 +132,10 @@ private struct RuleCard: View {
             }
             ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
                 HStack(spacing: Tokens.Space.s2) {
-                    Button { model.cycle(rule.id) } label: {
+                    Button {
+                        Haptics.play(.selection)
+                        model.cycle(rule.id)
+                    } label: {
                         Text(rule.level.label)
                             .font(.embelCaption.weight(.semibold))
                             .foregroundStyle(rule.level == .must ? Tokens.Palette.onAccent : Tokens.Palette.text)

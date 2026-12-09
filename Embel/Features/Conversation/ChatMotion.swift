@@ -185,6 +185,7 @@ struct ReplyActions: View {
         HStack(spacing: 0) {
             action(copied ? "checkmark" : "doc.on.doc", label: copied ? "Copied" : "Copy") {
                 UIPasteboard.general.string = text
+                Haptics.play(.selection)
                 copied = true
                 Task {
                     try? await Task.sleep(for: .seconds(1.5))
@@ -204,7 +205,10 @@ struct ReplyActions: View {
 
     private func thumb(_ value: String, label: String) -> some View {
         let pressed = rating == value
-        return action("hand.thumbs\(value)\(pressed ? ".fill" : "")", label: label) { onRate(value) }
+        return action("hand.thumbs\(value)\(pressed ? ".fill" : "")", label: label) {
+            Haptics.play(.selection)
+            onRate(value)
+        }
             .foregroundStyle(pressed ? Tokens.Palette.text : Tokens.Palette.textMuted)
             .accessibilityAddTraits(pressed ? .isSelected : [])
     }

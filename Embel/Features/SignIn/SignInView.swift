@@ -35,6 +35,10 @@ struct SignInView: View {
         NavigationStack {
             page
                 .toolbar(.hidden, for: .navigationBar)
+                // Signing in or creating the account was refused; the form says why.
+                .onChange(of: formError) { _, message in
+                    if message != nil { Haptics.play(.failure) }
+                }
                 .navigationDestination(isPresented: $forgotOpen) {
                     ForgotPasswordView(initialEmail: email.trimmingCharacters(in: .whitespacesAndNewlines))
                 }

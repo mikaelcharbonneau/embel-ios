@@ -113,6 +113,7 @@ struct LibraryPickerView: View {
         let full = !selected && chosen.count >= room
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
         return Button {
+            Haptics.play(.selection)
             if selected { chosen.removeAll { $0 == entry.id } } else { chosen.append(entry.id) }
         } label: {
             VStack(alignment: .leading, spacing: 0) {

@@ -253,7 +253,10 @@ struct StyleStudioView: View {
         Task {
             let kept = await model.saveStyle()
             closing = false
-            if kept { onDone(true) }
+            if kept {
+                Haptics.play(.success)
+                onDone(true)
+            }
         }
     }
 }

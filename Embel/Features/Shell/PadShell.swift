@@ -25,6 +25,8 @@ final class PadChrome {
     var drawerOpen = false
     /// "The brand so far" is open over the conversation (rail and drawer layouts).
     var panelOpen = false
+    /// Moves the sidebar drawer; shared so the icon rail can pull the drawer out.
+    @ObservationIgnored let sidebarDrive = DrawerDrive()
     @ObservationIgnored private var openBrands = 0
     @ObservationIgnored private var collapsedBeforeBrand = false
 
@@ -54,6 +56,7 @@ struct PadShell: View {
     let account: Account
     let shell: ShellModel
     @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var chrome = PadChrome()
     @State private var width: CGFloat?
     /// Sections are made when first shown and then kept, so each keeps its place and what was typed.
@@ -77,13 +80,19 @@ struct PadShell: View {
                     account: account, shell: shell, chrome: chrome,
                     presentation: chrome.layout == .wide ? .inline : .rail
                 )
+                // Dragging the rail towards the page pulls the full sidebar out under the finger.
+                .modifier(DrawerPan(
+                    drive: chrome.sidebarDrive,
+                    direction: DrawerDrive.closingDirection(edge: .leading, layoutDirection: layoutDirection),
+                    opensOnly: true,
+                    enabled: chrome.layout == .rail
+                ))
             }
             sections
         }
         .overlay { drawer }
         .environment(chrome)
         .animation(.easeOut(duration: 0.2), value: chrome.collapsed)
-        .animation(.easeOut(duration: 0.2), value: chrome.drawerOpen)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: layout, initial: true) {
             chrome.layout = layout
@@ -125,22 +134,18 @@ struct PadShell: View {
         #endif
     }
 
-    /// The full sidebar over the section, with the section dimmed behind it. Tapping the dimmed
-    /// part closes it.
-    private var drawer: some View {
-        ZStack(alignment: .leading) {
-            if chrome.layout != .wide, chrome.drawerOpen {
-                Button { chrome.drawerOpen = false } label: {
-                    Tokens.Palette.text.opacity(0.2).ignoresSafeArea()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close sidebar")
-                .transition(.opacity)
+    /// The full sidebar over the section, with the section dimmed behind it. It follows the finger:
+    /// dragged away or flicked, it closes; tapping the dimmed part closes it too.
+    @ViewBuilder private var drawer: some View {
+        if chrome.layout != .wide {
+            SideDrawer(
+                isOpen: Binding(get: { chrome.drawerOpen }, set: { chrome.drawerOpen = $0 }),
+                closeLabel: "Close sidebar",
+                drive: chrome.sidebarDrive
+            ) {
                 PadSidebar(account: account, shell: shell, chrome: chrome, presentation: .drawer)
-                    .transition(.move(edge: .leading))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
     private var sections: some View {
@@ -189,7 +194,6 @@ struct PadBrandPanes<Chat: View, Panel: View>: View {
         }
         .overlay { over }
         .background(Tokens.Palette.bgCanvas)
-        .animation(.easeOut(duration: 0.2), value: open)
     }
 
     private var line: some View {
@@ -199,15 +203,16 @@ struct PadBrandPanes<Chat: View, Panel: View>: View {
             .ignoresSafeArea(edges: .bottom)
     }
 
-    private var over: some View {
-        ZStack(alignment: .trailing) {
-            if !beside, open {
-                Button { chrome?.panelOpen = false } label: {
-                    Tokens.Palette.text.opacity(0.2).ignoresSafeArea(edges: .bottom)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close the brand so far")
-                .transition(.opacity)
+    /// The panel over the conversation's right side. It follows the finger as the sidebar drawer does.
+    @ViewBuilder private var over: some View {
+        if !beside {
+            SideDrawer(
+                isOpen: Binding(get: { open }, set: { chrome?.panelOpen = $0 }),
+                edge: .trailing,
+                backing: Tokens.Palette.bgCanvas,
+                bleed: .bottom,
+                closeLabel: "Close the brand so far"
+            ) {
                 HStack(spacing: 0) {
                     line
                     panel
@@ -217,9 +222,7 @@ struct PadBrandPanes<Chat: View, Panel: View>: View {
                 // Some of the conversation stays in view, to tap and close the panel.
                 .padding(.leading, Tokens.Space.s12)
                 .accessibilityAddTraits(.isModal)
-                .transition(.move(edge: .trailing))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
     }
 }

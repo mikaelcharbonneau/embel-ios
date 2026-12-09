@@ -120,7 +120,11 @@ struct EmbelComposer<Above: View>: View {
                     .focused(focused)
                     .padding(.vertical, Tokens.Space.s3)
                     .accessibilityLabel(label)
-                Button { if canSend { onSend() } } label: {
+                Button {
+                    guard canSend else { return }
+                    Haptics.play(.send)
+                    onSend()
+                } label: {
                     Image(systemName: "arrow.up")
                         .font(.embelLabel)
                         .frame(width: 36, height: 36)

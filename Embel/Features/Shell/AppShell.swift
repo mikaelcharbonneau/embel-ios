@@ -14,9 +14,7 @@ struct AppShell: View {
                 PadShell(account: account, shell: shell)
             } else {
                 PhoneTabs(shell: shell)
-                    .fullScreenCover(isPresented: $shell.menuOpen) {
-                        MenuView(account: account, shell: shell)
-                    }
+                    .modifier(MenuPresentation(account: account, shell: shell))
                     // On iPhone, Settings lives inside the Menu.
                     .onChange(of: shell.settingsOpen, initial: true) {
                         if shell.settingsOpen { shell.menuOpen = true }
@@ -28,6 +26,45 @@ struct AppShell: View {
             }
         }
         .task { await shell.reload(using: app.backend) }
+    }
+}
+
+/// How the Menu comes up on iPhone. On a regular iPhone it is a full-height sheet, so it can be
+/// pulled down with a finger: it follows the finger, a flick sends it away, and letting go early
+/// brings it back, all with the system's own sheet. Its Close button stays. On iPhone Duo it is the
+/// full page it has been, where the system draws its buttons down the side of the screen.
+private struct MenuPresentation: ViewModifier {
+    let account: Account
+    let shell: ShellModel
+
+    private var pullsDown: Bool {
+        #if DEBUG
+        // Debug builds only: `-EmbelDebugMenuSheet YES` tries the sheet on iPhone Duo too.
+        if UserDefaults.standard.bool(forKey: "EmbelDebugMenuSheet") { return true }
+        #endif
+        return !DeviceHingeState.found
+    }
+
+    /// One of the two is ever shown. Both are always attached, so the tabs under them keep their
+    /// place whichever it is.
+    private func open(sheet: Bool) -> Binding<Bool> {
+        Binding(
+            get: { shell.menuOpen && pullsDown == sheet },
+            set: { if !$0 { shell.menuOpen = false } }
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: open(sheet: true)) {
+                MenuView(account: account, shell: shell)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+                    .presentationBackground(Tokens.Palette.bgCanvas)
+            }
+            .fullScreenCover(isPresented: open(sheet: false)) {
+                MenuView(account: account, shell: shell)
+            }
     }
 }
 
