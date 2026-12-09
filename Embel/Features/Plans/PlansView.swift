@@ -227,7 +227,7 @@ struct PlansView: View {
     // MARK: Words
 
     private func price(_ plan: String) -> String {
-        if plan == "free" { return "Free" }
+        if plan == "free" { return "$0 a month" }
         if let product = purchases.products[plan] { return "\(product.displayPrice) a month" }
         return plan == "pro" ? "$7.99 a month" : "$27.99 a month"
     }
@@ -248,6 +248,17 @@ struct PlansView: View {
     // MARK: Actions
 
     private func load() async {
+        #if DEBUG
+        if ShellModel.debugSample {
+            // Debug builds only: no account, so a made-up Free workspace, as on the other screens.
+            workspace = WorkspaceSummary(id: "sample", name: "Sample workspace", role: "owner", first: true, memberCount: 1)
+            billing = BillingSummary(
+                planId: "free", balance: 30, periodEnd: "2026-12-31T00:00:00Z", subscription: nil,
+                workspace: nil, plans: nil, store: nil)
+            await purchases.loadProducts()
+            return
+        }
+        #endif
         guard let api = app.backend?.webAPI else { return }
         async let products: Void = purchases.loadProducts()
         do {

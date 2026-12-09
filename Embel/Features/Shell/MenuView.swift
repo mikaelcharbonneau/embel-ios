@@ -88,7 +88,8 @@ struct MenuView: View {
                     Button { shell.openPlans() } label: {
                         EmbelGroupRow(
                             title: credits.balance == 1 ? "1 credit left this month" : "\(credits.balance) credits left this month",
-                            value: "\(credits.planName) plan"
+                            value: "\(credits.planName) plan",
+                            showsChevron: true
                         )
                     }
                     .buttonStyle(EmbelRowButtonStyle())
