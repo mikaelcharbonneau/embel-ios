@@ -148,9 +148,14 @@ private struct DangerButtonStyle: ButtonStyle {
             .padding(.horizontal, Tokens.Space.s4)
             .frame(maxWidth: .infinity, minHeight: Tokens.Size.control)
             .foregroundStyle(isEnabled ? Tokens.Palette.textDanger : Tokens.Palette.textMuted)
-            .background(isEnabled ? Tokens.Palette.bgDangerSoft : Tokens.Palette.bgSunken, in: shape)
+            .background(background(pressed: configuration.isPressed), in: shape)
             .overlay(shape.strokeBorder(isEnabled ? Tokens.Palette.textDanger : .clear, lineWidth: Tokens.Size.border))
-            .opacity(configuration.isPressed ? 0.8 : 1)
             .contentShape(shape)
+    }
+
+    /// Pressed, the fill deepens at once; the button keeps its size and stays fully opaque.
+    private func background(pressed: Bool) -> Color {
+        guard isEnabled else { return Tokens.Palette.bgSunken }
+        return pressed ? Tokens.Palette.bgDangerSoftPressed : Tokens.Palette.bgDangerSoft
     }
 }
