@@ -381,16 +381,35 @@ struct WorkspaceSettingsView: View {
             loadFailed = false
             if let current = loaded.current {
                 name = current.name
-                async let members = try? api.members(of: current.id)
-                async let billing = try? api.billing()
-                async let candidates = current.isOwner ? ((try? api.transferCandidates(for: current.id)) ?? []) : []
-                self.members = await members
-                self.billing = await billing
-                self.candidates = await candidates
+                async let members = api.members(of: current.id)
+                async let billing = api.billing()
+                async let candidates: [TransferCandidate] = current.isOwner ? api.transferCandidates(for: current.id) : []
+                // Each part is read by itself: one that fails keeps what it showed, and the page says so.
+                var incomplete = false
+                do { self.members = try await members } catch { incomplete = true }
+                do { self.billing = try await billing } catch { incomplete = true }
+                do { self.candidates = try await candidates } catch { incomplete = true }
+                if incomplete, !Task.isCancelled { problem = Self.incompleteProblem }
             }
         } catch is CancellationError {
         } catch {
             loadFailed = true
+            // With a workspace already on screen the failure has no place of its own: it is said here.
+            if list != nil { problem = Self.incompleteProblem }
+        }
+    }
+
+    private static let incompleteProblem =
+        "Some of this workspace’s details couldn’t be loaded. Check your connection, then open Settings again."
+
+    /// Reads the members again after a change that was saved. If that fails, the list on screen
+    /// stays as it was and the page says so, instead of the list going blank.
+    private func refreshMembers(of workspace: WorkspaceSummary, using api: EmbelWebAPI) async {
+        do {
+            members = try await api.members(of: workspace.id)
+        } catch is CancellationError {
+        } catch {
+            problem = "Your change was saved, but the list couldn’t be refreshed. Open Settings again to see it."
         }
     }
 
@@ -464,7 +483,7 @@ struct WorkspaceSettingsView: View {
                     ? "Embel can’t send email here. Copy this invitation link and send it to \(email) yourself."
                     : "The email couldn’t be sent. Copy this invitation link and send it to \(email) yourself, or send the invitation again."
             }
-            members = try? await api.members(of: workspace.id)
+            await refreshMembers(of: workspace, using: api)
         }
     }
 
@@ -473,7 +492,7 @@ struct WorkspaceSettingsView: View {
         await perform("The invite link couldn’t be changed. Try again.") {
             let answer = try await api.inviteLink(for: workspace.id)
             linkURL = answer.url
-            members = try? await api.members(of: workspace.id)
+            await refreshMembers(of: workspace, using: api)
         }
     }
 
@@ -481,7 +500,7 @@ struct WorkspaceSettingsView: View {
         guard let api else { return }
         await perform("The invitation couldn’t be cancelled. Try again.") {
             try await api.revokeInvitation(invitationId, in: workspace.id)
-            members = try? await api.members(of: workspace.id)
+            await refreshMembers(of: workspace, using: api)
         }
     }
 

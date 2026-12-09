@@ -100,7 +100,14 @@ actor LibraryImages {
         await enter()
         defer { leave() }
         if let image = thumbnails.object(forKey: key) { return image }
-        guard !Task.isCancelled, let data = try? await api.file(of: version) else { return nil }
+        guard !Task.isCancelled else { return nil }
+        let data: Data
+        do {
+            data = try await api.file(of: version)
+        } catch {
+            // The grid shows the file's placeholder; the web API has logged why it couldn't be read.
+            return nil
+        }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -108,7 +115,10 @@ actor LibraryImages {
         ]
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-        else { return nil }
+        else {
+            Log.files.error("A Library picture could not be drawn (version \(version.versionId, privacy: .public))")
+            return nil
+        }
         let result = UIImage(cgImage: image)
         thumbnails.setObject(result, forKey: key)
         return result

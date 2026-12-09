@@ -10,7 +10,18 @@
 		E0B100000000000000000001 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = E0B100000000000000000002 /* Supabase */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		E0B100000000000000000026 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E0B100000000000000000010 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E0B10000000000000000000D;
+			remoteInfo = Embel;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		E0B100000000000000000020 /* EmbelTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EmbelTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E0B100000000000000000003 /* Embel.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Embel.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E0B100000000000000000004 /* Embel.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Embel.xcconfig; sourceTree = "<group>"; };
 		E0B100000000000000000005 /* Local.example.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Local.example.xcconfig; sourceTree = "<group>"; };
@@ -25,6 +36,11 @@
 			path = Embel;
 			sourceTree = "<group>";
 		};
+		E0B100000000000000000021 /* EmbelTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = EmbelTests;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -36,6 +52,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E0B100000000000000000023 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -44,6 +67,7 @@
 			children = (
 				E0B100000000000000000007 /* README.md */,
 				E0B100000000000000000008 /* Embel */,
+				E0B100000000000000000021 /* EmbelTests */,
 				E0B10000000000000000000B /* Config */,
 				E0B10000000000000000000C /* Products */,
 			);
@@ -64,6 +88,7 @@
 			isa = PBXGroup;
 			children = (
 				E0B100000000000000000003 /* Embel.app */,
+				E0B100000000000000000020 /* EmbelTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -94,6 +119,29 @@
 			productReference = E0B100000000000000000003 /* Embel.app */;
 			productType = "com.apple.product-type.application";
 		};
+		E0B100000000000000000025 /* EmbelTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E0B10000000000000000002A /* Build configuration list for PBXNativeTarget "EmbelTests" */;
+			buildPhases = (
+				E0B100000000000000000022 /* Sources */,
+				E0B100000000000000000023 /* Frameworks */,
+				E0B100000000000000000024 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E0B100000000000000000027 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				E0B100000000000000000021 /* EmbelTests */,
+			);
+			name = EmbelTests;
+			packageProductDependencies = (
+			);
+			productName = EmbelTests;
+			productReference = E0B100000000000000000020 /* EmbelTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -106,6 +154,10 @@
 				TargetAttributes = {
 					E0B10000000000000000000D = {
 						CreatedOnToolsVersion = 16.0;
+					};
+					E0B100000000000000000025 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = E0B10000000000000000000D;
 					};
 				};
 			};
@@ -127,12 +179,20 @@
 			projectRoot = "";
 			targets = (
 				E0B10000000000000000000D /* Embel */,
+				E0B100000000000000000025 /* EmbelTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		E0B10000000000000000000F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E0B100000000000000000024 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -149,7 +209,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E0B100000000000000000022 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		E0B100000000000000000027 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E0B10000000000000000000D /* Embel */;
+			targetProxy = E0B100000000000000000026 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		E0B100000000000000000011 /* Debug */ = {
@@ -267,6 +342,40 @@
 			};
 			name = Release;
 		};
+		E0B100000000000000000028 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EMBEL_BUNDLE_ID).tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Embel.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Embel";
+			};
+			name = Debug;
+		};
+		E0B100000000000000000029 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EMBEL_BUNDLE_ID).tests";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Embel.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Embel";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -284,6 +393,15 @@
 			buildConfigurations = (
 				E0B100000000000000000017 /* Debug */,
 				E0B100000000000000000018 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E0B10000000000000000002A /* Build configuration list for PBXNativeTarget "EmbelTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E0B100000000000000000028 /* Debug */,
+				E0B100000000000000000029 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

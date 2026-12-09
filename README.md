@@ -168,6 +168,35 @@ Embel/
   are supported on iPad. In Debug builds on iPad, `-EmbelDebugScreen menu` opens the drawer and
   `-EmbelDebugScreen panel` opens a brand with its panel showing.
 
+## Tests, and what happens when something fails
+
+- **Run the tests** with Product, Test (Command-U) on the **EmbelTests** scheme, or from Terminal
+  (use any iPhone simulator you have installed):
+
+  ```
+  xcodebuild test -project Embel.xcodeproj -scheme EmbelTests \
+    -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+  ```
+
+  They are in `EmbelTests/`, written with Swift Testing. They need no account, no network and no
+  `Local.xcconfig`: the web app is played by `Support/StubServer.swift`, which hands the app's own
+  `EmbelWebAPI` the answers a test lists and keeps what the app sent. While tests run, the app they
+  run in stays blank (`EmbelApp.hostingTests`), so nothing signs in or reads the backend.
+- **What they cover**: how a request is built and what each refusal becomes; renaming, deleting and
+  restoring a project when the answer is lost; recording an App Store purchase; reading a Library file
+  against its hash; the Library list; the brand conversation (what the app sends by itself and what
+  only after a tap); and the small rules for names, dates, attachments and custom styles.
+  Not covered: the screens themselves, the Supabase reads in `EmbelBackend`, StoreKit and App Attest
+  on a real device, and the Create a custom style model.
+- **Failures.** `EmbelWebAPI` throws only `WebAPIError` (or the more specific `ProjectChangeFailure`
+  and `AppleTransactionFailure`) and `CancellationError`; a screen shows the failure's `message`.
+  Where the app deliberately carries on with less (credits that can't be read, a picture that won't
+  load, an unsigned request), the reason is written to the log instead: open Console, choose the
+  device, and filter on the subsystem `com.embel.ios` (categories `api`, `auth`, `data`,
+  `purchases`, `attest`, `files`). The log names the kind of failure and the field of an answer that
+  didn't fit, never what was sent or read. Use `Log` (`Data/Log.swift`), not `print` and not a bare
+  `try?`, when adding such a place.
+
 ## Continue with Google
 
 The button appears only when Google is switched on in the Supabase project (the same public

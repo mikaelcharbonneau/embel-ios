@@ -13,9 +13,18 @@ struct AppConfiguration {
 
     /// `nil` when the build has no Supabase address or key, so the app can say so on screen.
     static func load(from bundle: Bundle = .main) -> AppConfiguration? {
-        let host = string("EmbelSupabaseHost", in: bundle)
-        let key = string("EmbelSupabasePublishableKey", in: bundle)
-        let web = string("EmbelWebHost", in: bundle)
+        AppConfiguration { name in bundle.object(forInfoDictionaryKey: name) as? String }
+    }
+
+    /// Reads the build's values by their Info.plist names. `nil` when the Supabase address or key is
+    /// missing, is still the example's placeholder, or isn't a bare host name.
+    init?(values: (String) -> String?) {
+        func string(_ name: String) -> String {
+            values(name)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+        let host = string("EmbelSupabaseHost")
+        let key = string("EmbelSupabasePublishableKey")
+        let web = string("EmbelWebHost")
         guard
             !host.isEmpty, !key.isEmpty,
             !host.contains("/"), !host.hasPrefix("your-project-ref"),
@@ -23,14 +32,9 @@ struct AppConfiguration {
             !web.isEmpty, !web.contains("/"),
             let webURL = URL(string: "https://\(web)"), webURL.host != nil
         else { return nil }
-        return AppConfiguration(
-            supabaseURL: url, publishableKey: key, webURL: webURL,
-            appleSignIn: string("EmbelAppleSignIn", in: bundle).uppercased() == "YES"
-        )
-    }
-
-    private static func string(_ name: String, in bundle: Bundle) -> String {
-        (bundle.object(forInfoDictionaryKey: name) as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        supabaseURL = url
+        publishableKey = key
+        self.webURL = webURL
+        appleSignIn = string("EmbelAppleSignIn").uppercased() == "YES"
     }
 }

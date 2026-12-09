@@ -28,6 +28,9 @@ enum AttachmentLimits {
 
     /// How many more pictures fit in a box that already holds `held`.
     static func room(held: [AttachedPicture]) -> Int { max(0, maxFiles - held.count) }
+
+    /// How many more files fit in a brand that already holds `alreadyHeld`.
+    static func room(alreadyHeld: Int) -> Int { max(0, maxFiles - alreadyHeld) }
 }
 
 enum AttachmentError: Error {
