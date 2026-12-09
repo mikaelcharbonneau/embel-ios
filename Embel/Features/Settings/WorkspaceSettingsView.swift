@@ -310,7 +310,7 @@ struct WorkspaceSettingsView: View {
     }
 
     private func renewal(_ billing: BillingSummary) -> String? {
-        let date = SettingsDates.day(billing.subscription?.currentPeriodEnd ?? billing.periodEnd)
+        let date = SettingsDates.renewalDay(billing.subscription?.currentPeriodEnd ?? billing.periodEnd)
         if let subscription = billing.subscription {
             return subscription.cancelAtPeriodEnd
                 ? "The plan ends on \(date). The workspace returns to Free after that."

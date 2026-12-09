@@ -173,7 +173,7 @@ struct PlansView: View {
                     : "If \(billing.planName) is cancelled, this workspace returns to Free when the month paid for ends.")
             }
         } else if let pending = subscription?.pendingPlanId, pending == plan {
-            SettingsNote(text: "Starts on \(SettingsDates.day(subscription?.currentPeriodEnd ?? billing.periodEnd)).")
+            SettingsNote(text: "Starts on \(SettingsDates.renewalDay(subscription?.currentPeriodEnd ?? billing.periodEnd)).")
         } else if !isOwner || store == "stripe" {
             EmptyView()
         } else if store == "apple" && plan == current {
@@ -233,7 +233,7 @@ struct PlansView: View {
     }
 
     private func renewal(_ billing: BillingSummary) -> String {
-        let date = SettingsDates.day(billing.subscription?.currentPeriodEnd ?? billing.periodEnd)
+        let date = SettingsDates.renewalDay(billing.subscription?.currentPeriodEnd ?? billing.periodEnd)
         guard let subscription = billing.subscription else { return "New credits arrive on \(date)." }
         if subscription.cancelAtPeriodEnd { return "The plan ends on \(date). The workspace returns to Free after that." }
         if let pending = subscription.pendingPlanId {

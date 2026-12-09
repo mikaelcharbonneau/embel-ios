@@ -107,6 +107,15 @@ enum SettingsDates {
         return date.formatted(date: .abbreviated, time: .omitted)
     }
 
+    /// A plan's renewal day, in UTC as the website shows it: periods end at midnight UTC, which
+    /// the local time zone would show a day early west of UTC.
+    static func renewalDay(_ text: String) -> String {
+        guard let date = Timestamps.date(from: text) else { return text }
+        var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
+        style.timeZone = TimeZone(identifier: "UTC") ?? .gmt
+        return date.formatted(style)
+    }
+
     static func moment(_ text: String) -> String {
         guard let date = Timestamps.date(from: text) else { return text }
         return date.formatted(date: .abbreviated, time: .shortened)
