@@ -15,9 +15,11 @@ enum Tokens {
         static let neutral400 = Color(hex: 0x8A8985)
         static let neutral500 = Color(hex: 0x85847F)
         static let neutral600 = Color(hex: 0x696965)
+        static let neutral700 = Color(hex: 0x52524E)
         static let neutral800 = Color(hex: 0x3A3A37)
         static let neutral900 = Color(hex: 0x191919)
         static let red50 = Color(hex: 0xFAEEEE)
+        static let red100 = Color(hex: 0xF2DADA)
         static let red700 = Color(hex: 0xA42A2A)
 
         // Semantic
@@ -25,7 +27,10 @@ enum Tokens {
         static let bgPaper = neutral0
         static let bgSunken = neutral100
         static let bgSelected = neutral100
+        /// A pressed control: one step past the web app's hover (`--color-bg-pressed`).
+        static let bgPressed = neutral200
         static let bgDangerSoft = red50
+        static let bgDangerSoftPressed = red100
         static let bgSkeleton = neutral200
         static let text = neutral900
         static let textMuted = neutral600
@@ -37,7 +42,33 @@ enum Tokens {
         static let borderSelected = neutral900
         static let accent = neutral900
         static let accentHover = neutral800
+        static let accentPressed = neutral700
         static let onAccent = neutral0
+    }
+
+    /// Motion, from the spec shared with the web and Android apps (`docs/motion.md` in the web app's
+    /// repository). Only opacity and position move; entrances ease out and exits are a little
+    /// quicker; a pressed control changes colour at once and does not shrink. SwiftUI animations
+    /// start from the current value, so each of these can be interrupted. What a finger drags
+    /// (the drawer, a sheet) follows the finger and settles with the system's spring instead.
+    enum Motion {
+        /// `--duration-fast`: colour changes, and every fade under Reduce Motion.
+        static let fast: TimeInterval = 0.12
+        /// `--menu-duration`: what closes.
+        static let leave: TimeInterval = 0.15
+        /// `--duration-base`: content entering.
+        static let base: TimeInterval = 0.2
+        /// `--duration-slow`: sheets, drawers and finished results.
+        static let slow: TimeInterval = 0.3
+
+        /// `--ease-out`, over `--duration-base`: content entering.
+        static let enter = Animation.timingCurve(0.23, 1, 0.32, 1, duration: base)
+        /// `--ease-out`, over `--menu-duration`: content leaving.
+        static let exit = Animation.timingCurve(0.23, 1, 0.32, 1, duration: leave)
+        /// `--ease-drawer`, over `--duration-slow`: a panel sliding in or out without a finger on it.
+        static let drawer = Animation.timingCurve(0.32, 0.72, 0, 1, duration: slow)
+        /// A plain fade over `--duration-fast`, for Reduce Motion.
+        static let fade = Animation.easeOut(duration: fast)
     }
 
     /// Spacing, in points (`--space-*`).

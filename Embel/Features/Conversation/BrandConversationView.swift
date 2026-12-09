@@ -275,7 +275,7 @@ struct BrandConversationView: View {
                     // New parts slide in a little as they arrive.
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
                 }
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: conversation.items.map(\.id))
+                .animation(reduceMotion ? nil : Tokens.Motion.enter, value: conversation.items.map(\.id))
                 footer(conversation)
             }
         }

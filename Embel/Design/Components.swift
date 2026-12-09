@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// The web app's `.e-button`: 44 points tall, 6-point corners, flat. Primary is ink on paper text.
+/// Pressed, it changes colour at once and keeps its size (`docs/motion.md` in the web app's repository).
 struct EmbelButtonStyle: ButtonStyle {
     enum Variant { case primary, secondary }
     var variant: Variant = .primary
@@ -28,8 +29,8 @@ struct EmbelButtonStyle: ButtonStyle {
         // Disabled buttons stay readable: a muted fill, not a faded control.
         guard isEnabled else { return Tokens.Palette.bgSunken }
         switch variant {
-        case .primary: return pressed ? Tokens.Palette.accentHover : Tokens.Palette.accent
-        case .secondary: return pressed ? Tokens.Palette.bgCanvas : Tokens.Palette.bgPaper
+        case .primary: return pressed ? Tokens.Palette.accentPressed : Tokens.Palette.accent
+        case .secondary: return pressed ? Tokens.Palette.bgPressed : Tokens.Palette.bgPaper
         }
     }
 
@@ -182,11 +183,11 @@ struct EmbelGroup<Content: View>: View {
     }
 }
 
-/// A tappable row in an `EmbelGroup`: no chrome of its own, a sunken fill while pressed.
+/// A tappable row in an `EmbelGroup`: no chrome of its own, the pressed fill while pressed.
 struct EmbelRowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Tokens.Palette.bgSunken : .clear)
+            .background(configuration.isPressed ? Tokens.Palette.bgPressed : .clear)
     }
 }
 

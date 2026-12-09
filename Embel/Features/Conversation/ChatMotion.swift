@@ -74,7 +74,7 @@ struct ThinkingPanel: View {
                         .accessibilityHidden(true)
                 }
             }
-            .animation(.easeOut(duration: 0.25), value: parts)
+            .animation(Tokens.Motion.enter, value: parts)
         } else if !parts.isEmpty {
             VStack(alignment: .leading, spacing: Tokens.Space.s2) {
                 Button {
