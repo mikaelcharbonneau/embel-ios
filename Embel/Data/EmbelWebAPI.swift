@@ -675,6 +675,8 @@ struct AppleTransactionFailure: Error, Equatable {
         case "workspace_owner_required": return "Only the workspace owner can change the plan."
         case "billing_active_stripe":
             return "This workspace already pays for its plan on the Embel website. Manage it there."
+        case "billing_active_google":
+            return "This workspace pays for its plan through Google Play. Change or cancel it in the Google Play Store app."
         case "apple_other_workspace":
             return "Your Apple ID already pays for another Embel workspace. Change or cancel that plan in your iPhone’s Settings."
         default: break
