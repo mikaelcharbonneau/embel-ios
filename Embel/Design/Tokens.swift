@@ -63,6 +63,10 @@ enum Tokens {
 
         /// `--ease-out`, over `--duration-base`: content entering.
         static let enter = Animation.timingCurve(0.23, 1, 0.32, 1, duration: base)
+        /// `--ease-out`, over `--duration-slow`: a result arriving while the person waits.
+        static let arrive = Animation.timingCurve(0.23, 1, 0.32, 1, duration: slow)
+        /// How far behind Embel's reply the options of its question start.
+        static let afterReply: TimeInterval = 0.08
         /// `--ease-out`, over `--menu-duration`: content leaving.
         static let exit = Animation.timingCurve(0.23, 1, 0.32, 1, duration: leave)
         /// `--ease-drawer`, over `--duration-slow`: a panel sliding in or out without a finger on it.

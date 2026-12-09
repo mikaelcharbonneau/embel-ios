@@ -391,7 +391,9 @@ private struct TurnView: View {
                 OptionCard(option: option, selected: true, mode: .answered)
             }
         } else if canChoose, !options.isEmpty, !pinsOptions {
-            OptionButtons(turn: turn, reply: reply, options: options, model: model)
+            // Each card takes the same entrance, so they arrive as one block behind the reply.
+            Group { OptionButtons(turn: turn, reply: reply, options: options, model: model) }
+                .arrivesAfterReply(model.arrived.contains(turn.id))
         }
     }
 }
@@ -459,6 +461,9 @@ private struct PinnedOptions: View {
             .frame(maxHeight: max(limit, Tokens.Size.control * 2))
             .accessibilityElement(children: .contain)
             .accessibilityLabel(reply.question ?? "Options")
+            // The next question's options are a new arrival, not these ones changing.
+            .arrivesAfterReply(model.arrived.contains(turn.id))
+            .id(turn.id)
         }
     }
 }
