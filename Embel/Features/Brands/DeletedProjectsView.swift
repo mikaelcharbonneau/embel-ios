@@ -64,6 +64,7 @@ final class DeletedProjectsModel {
     func refreshSettling(using api: EmbelWebAPI?) async {
         guard let api else { return }
         for project in settling {
+            // A reading that fails is simply tried again at the next check, 5 seconds later.
             guard let saved = try? await api.projectLifecycle(id: project.id),
                   let index = projects.firstIndex(where: { $0.id == project.id }),
                   saved.lifecycleVersion >= projects[index].lifecycleVersion

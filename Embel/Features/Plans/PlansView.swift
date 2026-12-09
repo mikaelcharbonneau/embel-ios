@@ -283,8 +283,16 @@ struct PlansView: View {
     }
 
     private func refresh() async {
-        guard let api = app.backend?.webAPI, let updated = try? await api.billing() else { return }
-        billing = updated
+        guard let api = app.backend?.webAPI else { return }
+        do {
+            billing = try await api.billing()
+        } catch is CancellationError {
+            return
+        } catch {
+            // The plan on screen may be out of date; say so rather than show it as current.
+            problem = "Your plan couldn’t be refreshed. Check your connection, then open Plans again."
+            return
+        }
         await shell.reload(using: app.backend)
     }
 
@@ -308,6 +316,10 @@ struct PlansView: View {
             }
         } catch let failure as AppleTransactionFailure {
             problem = failure.message
+            Haptics.play(.failure)
+        } catch Purchases.PurchaseError.unverified {
+            // Apple reported a purchase the app could not verify: whether it was charged is not known here.
+            problem = "Apple’s confirmation of this purchase couldn’t be verified, so your plan wasn’t changed. If you were charged, tap Restore purchases."
             Haptics.play(.failure)
         } catch {
             problem = "The purchase didn’t go through. Nothing was charged. Try again."

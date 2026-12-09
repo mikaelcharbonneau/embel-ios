@@ -6,13 +6,22 @@ struct EmbelApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(model)
-                .tint(Tokens.Palette.accent)
-                // The web app is light only; follow it until a dark palette exists.
-                .preferredColorScheme(.light)
+            if Self.hostingTests {
+                // The unit tests run inside the app. It stays blank meanwhile, so a test run never
+                // signs in, reads the backend or listens for purchases.
+                Color.clear
+            } else {
+                RootView()
+                    .environment(model)
+                    .tint(Tokens.Palette.accent)
+                    // The web app is light only; follow it until a dark palette exists.
+                    .preferredColorScheme(.light)
+            }
         }
     }
+
+    /// True while Xcode runs the unit tests in this app (it sets this for the test run only).
+    private static let hostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 }
 
 /// Chooses the screen for the account's state.

@@ -23,16 +23,23 @@ actor StyleImages {
         if let cached = cache.object(forKey: key as NSString) { return cached }
         if let running = loading[key] { return await running.value }
         let task = Task<UIImage?, Never> {
-            let data: Data?
-            switch preview {
-            case .remote(let url):
-                data = try? await URLSession.shared.data(from: url).0
-            case .stored(let path):
-                data = try? await api?.styleImage(path: path)
-            case .local(let bytes):
-                data = bytes
+            // A picture that can't be read shows its placeholder; why is in the log.
+            do {
+                switch preview {
+                case .remote(let url):
+                    return Self.downsample(try await URLSession.shared.data(from: url).0)
+                case .stored(let path):
+                    guard let api else { return nil }
+                    return Self.downsample(try await api.styleImage(path: path))
+                case .local(let bytes):
+                    return Self.downsample(bytes)
+                }
+            } catch {
+                if case .remote = preview, !(error is CancellationError), (error as? URLError)?.code != .cancelled {
+                    Log.files.error("An Unsplash picture could not be read: \(Log.summary(of: error), privacy: .public)")
+                }
+                return nil
             }
-            return data.flatMap(Self.downsample)
         }
         loading[key] = task
         let image = await task.value
