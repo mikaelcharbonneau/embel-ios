@@ -307,6 +307,7 @@ struct PlansView: View {
             case .recorded(let updated):
                 billing = updated
                 notice = "Thank you. This workspace’s \(updated.planName) plan is active."
+                Haptics.play(.success)
                 await shell.reload(using: app.backend)
             case .pending:
                 notice = "Waiting for approval. Your plan starts once it’s approved."
@@ -315,11 +316,14 @@ struct PlansView: View {
             }
         } catch let failure as AppleTransactionFailure {
             problem = failure.message
+            Haptics.play(.failure)
         } catch Purchases.PurchaseError.unverified {
             // Apple reported a purchase the app could not verify: whether it was charged is not known here.
             problem = "Apple’s confirmation of this purchase couldn’t be verified, so your plan wasn’t changed. If you were charged, tap Restore purchases."
+            Haptics.play(.failure)
         } catch {
             problem = "The purchase didn’t go through. Nothing was charged. Try again."
+            Haptics.play(.failure)
         }
     }
 

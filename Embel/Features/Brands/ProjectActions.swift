@@ -153,6 +153,13 @@ struct ProjectFailureAlert: ViewModifier {
         } message: { failure in
             Text(failure.failure.message)
         }
+        // The page says what happened; the hand feels whether it worked.
+        .onChange(of: model.failure?.id) { _, id in
+            if id != nil { Haptics.play(.failure) }
+        }
+        .onChange(of: model.notice) { _, notice in
+            if notice != nil { Haptics.play(.success) }
+        }
     }
 
     private var title: String {

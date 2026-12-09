@@ -53,6 +53,10 @@ struct BrandConversationView: View {
             }
         }
         .task { await model.run() }
+        // Something the person asked for could not be done; the message is by the reply box.
+        .onChange(of: model.actionError) { _, message in
+            if message != nil { Haptics.play(.failure) }
+        }
         // The iPad sidebar narrows to its icon rail while a brand is open.
         .onAppear { pad?.brandOpened() }
         .onDisappear { pad?.brandClosed() }
@@ -190,6 +194,7 @@ struct BrandConversationView: View {
             Button(sendChoicesTitle) {
                 // Sent in the order Embel listed them.
                 let ids = options.map(\.id).filter(model.ticked.contains)
+                Haptics.play(.send)
                 Task { await model.answer(turn: turn, optionIds: ids) }
             }
             .buttonStyle(EmbelButtonStyle())
@@ -404,10 +409,14 @@ private struct OptionButtons: View {
         ForEach(options) { option in
             Button {
                 if single {
+                    // One tap answers, so it feels like Send.
+                    Haptics.play(.send)
                     Task { await model.answer(turn: turn, optionIds: [option.id]) }
                 } else if model.ticked.contains(option.id) {
+                    Haptics.play(.selection)
                     model.ticked.remove(option.id)
                 } else {
+                    Haptics.play(.selection)
                     model.ticked.insert(option.id)
                 }
             } label: {

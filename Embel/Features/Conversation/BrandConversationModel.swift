@@ -114,10 +114,23 @@ final class BrandConversationModel {
     private func received(_ next: BrandConversation) {
         if let previous = conversation {
             var waiting: Set<String> = []
-            for case .turn(let turn) in previous.items where turn.status != .answered { waiting.insert(turn.id) }
-            for case .turn(let turn) in next.items where turn.status == .answered && waiting.contains(turn.id) {
-                arrived.insert(turn.id)
+            var unfailed: Set<String> = []
+            for case .turn(let turn) in previous.items where turn.status != .answered {
+                waiting.insert(turn.id)
+                if turn.status != .failed { unfailed.insert(turn.id) }
             }
+            var answered = false
+            var failed = false
+            for case .turn(let turn) in next.items {
+                if turn.status == .answered, waiting.contains(turn.id) {
+                    arrived.insert(turn.id)
+                    answered = true
+                } else if turn.status == .failed, unfailed.contains(turn.id) {
+                    failed = true
+                }
+            }
+            // One tap as the reply lands, with its first words; a firmer one when Embel could not finish.
+            if answered { Haptics.play(.arrived) } else if failed { Haptics.play(.failure) }
         }
         // A rating read from the server is the truth again.
         for case .turn(let turn) in next.items where ratings[turn.id] == .some(turn.feedback) {
