@@ -65,6 +65,185 @@ final class EmbelWebAPI: Sendable {
         return answer.conversation
     }
 
+    // MARK: Projects (rename, delete, restore)
+
+    /// The brand's latest saved state (`GET /api/projects/{id}`).
+    func savedProject(id: String) async throws -> SavedProject {
+        let answer: ProjectAnswer = try await send("GET", "/api/projects/\(id)", body: Optional<Empty>.none)
+        guard answer.project.id.lowercased() == id.lowercased() else { throw WebAPIError.unexpectedAnswer }
+        return answer.project
+    }
+
+    /// Renames a brand: the name its card shows from then on, even after a brand name is chosen. The
+    /// chosen brand name, logo and brand kit are not touched. The name is saved as a new revision of
+    /// the latest saved brand, as the website's Rename does. Returns the revision that holds it.
+    /// When the answer is lost or the brand changed meanwhile, the brand is read again before saying
+    /// anything, so a name that was saved is never reported as a failure.
+    func renameProject(id: String, to name: String) async throws -> Int {
+        let saved: SavedProject
+        do {
+            saved = try await savedProject(id: id)
+        } catch {
+            throw Self.renameFailure(error)
+        }
+        // Already saved under this name (an earlier attempt whose answer was lost, or no change).
+        if saved.displayName == name { return saved.currentRevision }
+        guard case .object(var fields) = saved.context else { throw Self.renameFailure(WebAPIError.unexpectedAnswer) }
+        fields["displayName"] = .string(name)
+        let body = ProjectRenameBody(expectedRevision: saved.currentRevision, context: .object(fields))
+        do {
+            let answer: ProjectRevisionAnswer = try await send("PATCH", "/api/projects/\(id)", body: body)
+            guard
+                answer.revision.projectId.lowercased() == id.lowercased(),
+                answer.revision.revision == saved.currentRevision + 1,
+                answer.revision.context["displayName"]?.string == name
+            else { throw WebAPIError.unexpectedAnswer }
+            return answer.revision.revision
+        } catch WebAPIError.signedOut {
+            throw Self.renameFailure(WebAPIError.signedOut)
+        } catch WebAPIError.refused(let code) where code != nil && code != "conflict" {
+            throw Self.renameFailure(WebAPIError.refused(code))
+        } catch {
+            if error is CancellationError { throw error }
+            // A conflict, a lost answer or a server failure may hide a saved name.
+            if let reloaded = try? await savedProject(id: id),
+               reloaded.currentRevision > saved.currentRevision, reloaded.displayName == name {
+                return reloaded.currentRevision
+            }
+            if case WebAPIError.busy = error {
+                throw ProjectChangeFailure(
+                    message: "This project changed while you were renaming it. Try again to save the new name.",
+                    recovery: .retry
+                )
+            }
+            throw Self.renameFailure(error)
+        }
+    }
+
+    private static func renameFailure(_ error: Error) -> ProjectChangeFailure {
+        switch error {
+        case WebAPIError.signedOut: return ProjectChangeFailure(message: WebAPIError.signedOut.message, recovery: .none)
+        case WebAPIError.refused(.some("not_found")):
+            return ProjectChangeFailure(message: "This project is no longer available to this account.", recovery: .refresh)
+        default:
+            return ProjectChangeFailure(message: "The name couldn’t be saved. Check your connection and try again.", recovery: .retry)
+        }
+    }
+
+    /// Moves a brand to Deleted projects (`delete`), or brings it back (`restore`). Deleting also asks
+    /// the server to stop the brand's AI work; restoring never restarts it. The change is tied to the
+    /// revision and lifecycle version the person saw, so a brand that changed elsewhere is never
+    /// changed by mistake. A lost answer is settled by reading the brand, never by sending again.
+    func changeDeletion(
+        id: String, revision: Int, lifecycleVersion: Int, delete: Bool
+    ) async throws -> ProjectLifecycle {
+        let body = ProjectDeletionBody(
+            expectedRevision: revision, expectedLifecycleVersion: lifecycleVersion, stopActiveWork: delete ? true : nil
+        )
+        do {
+            let answer: ProjectLifecycleAnswer = try await send(
+                delete ? "POST" : "DELETE", "/api/projects/\(id)/deletion", body: body
+            )
+            let saved = answer.project
+            guard
+                saved.id.lowercased() == id.lowercased(),
+                saved.currentRevision == revision,
+                saved.lifecycleVersion == lifecycleVersion + 1,
+                (saved.deletionState != .active) == delete
+            else { throw WebAPIError.unexpectedAnswer }
+            return saved
+        } catch WebAPIError.signedOut {
+            throw ProjectChangeFailure(message: WebAPIError.signedOut.message, recovery: .none)
+        } catch WebAPIError.refused(let code) where code != "conflict" {
+            throw ProjectChangeFailure(
+                message: code == "not_found"
+                    ? "This project is no longer available here. Refresh projects to check its current state."
+                    : "This change could not be made. Refresh projects before trying again.",
+                recovery: .refresh
+            )
+        } catch {
+            if error is CancellationError { throw error }
+            return try await settleDeletion(id: id, revision: revision, lifecycleVersion: lifecycleVersion, delete: delete)
+        }
+    }
+
+    /// Reads where a brand's deletion stands after an answer was lost, and says what happened.
+    func settleDeletion(
+        id: String, revision: Int, lifecycleVersion: Int, delete: Bool
+    ) async throws -> ProjectLifecycle {
+        let saved: ProjectLifecycle
+        do {
+            saved = try await projectLifecycle(id: id)
+        } catch WebAPIError.signedOut {
+            throw ProjectChangeFailure(message: WebAPIError.signedOut.message, recovery: .none)
+        } catch {
+            if error is CancellationError { throw error }
+            throw ProjectChangeFailure(
+                message: delete
+                    ? "Moving this project to Deleted projects could not be confirmed. Check its status before trying again."
+                    : "Restoring this project could not be confirmed. Check its status before trying again.",
+                recovery: .checkStatus
+            )
+        }
+        if saved.currentRevision == revision, saved.lifecycleVersion == lifecycleVersion + 1,
+           (saved.deletionState != .active) == delete {
+            return saved
+        }
+        if saved.currentRevision == revision, saved.lifecycleVersion == lifecycleVersion,
+           (saved.deletionState != .active) != delete {
+            throw ProjectChangeFailure(
+                message: delete
+                    ? "The deletion has not been confirmed. You can try again safely."
+                    : "The restoration has not been confirmed. You can try again safely.",
+                recovery: .retry
+            )
+        }
+        throw ProjectChangeFailure(
+            message: "This project changed since it was loaded. Refresh projects before trying again.",
+            recovery: .refresh
+        )
+    }
+
+    /// Where a brand's deletion stands (`GET /api/projects/{id}/deletion`).
+    func projectLifecycle(id: String) async throws -> ProjectLifecycle {
+        let answer: ProjectLifecycleAnswer = try await send(
+            "GET", "/api/projects/\(id)/deletion", body: Optional<Empty>.none
+        )
+        guard answer.project.id.lowercased() == id.lowercased() else { throw WebAPIError.unexpectedAnswer }
+        return answer.project
+    }
+
+    /// One page of Deleted projects, newest first (`GET /api/projects/page?state=deleted`, the read the
+    /// website's Deleted projects page uses). Names follow the same rule as the active list.
+    func deletedProjects(after cursor: BrandCursor?, limit: Int = 50) async throws -> DeletedProjectPage {
+        var query = [URLQueryItem(name: "state", value: "deleted"), URLQueryItem(name: "limit", value: String(limit))]
+        if let cursor {
+            query.append(URLQueryItem(name: "cursorCreatedAt", value: cursor.createdAt))
+            query.append(URLQueryItem(name: "cursorId", value: cursor.id))
+        }
+        var components = URLComponents()
+        components.path = "/api/projects/page"
+        components.queryItems = query
+        // A "+" in a time zone would be read as a space.
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let path = components.string else { throw WebAPIError.unexpectedAnswer }
+        let answer: ProjectPageAnswer = try await send("GET", path, body: Optional<Empty>.none)
+        guard answer.items.allSatisfy({ $0.ownerId.lowercased() == answer.ownerId.lowercased() && $0.deletionState != .active })
+        else { throw WebAPIError.unexpectedAnswer }
+        let projects = answer.items.map { item in
+            DeletedProject(
+                id: item.id, name: item.title, revision: item.currentRevision,
+                lifecycleVersion: item.lifecycleVersion, state: item.deletionState,
+                createdAt: Timestamps.date(from: item.createdAt),
+                cursor: BrandCursor(createdAt: item.createdAt, id: item.id)
+            )
+        }
+        return DeletedProjectPage(
+            projects: projects,
+            next: answer.nextCursor.map { BrandCursor(createdAt: $0.createdAt, id: $0.id) }
+        )
+    }
+
     // MARK: Library
 
     /// One page of the Library: the files of the person's workspace, newest first.

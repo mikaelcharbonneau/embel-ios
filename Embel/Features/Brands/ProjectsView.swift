@@ -10,6 +10,10 @@ struct ProjectsView: View {
     @Environment(\.horizontalSizeClass) private var widthClass
 
     @Environment(PadChrome.self) private var pad: PadChrome?
+    @State private var lifecycle = ProjectLifecycleModel()
+    @State private var renaming: Brand?
+    @State private var confirmingDelete: Brand?
+    @State private var showingDeleted = false
 
     /// One column on a phone-width screen, two on a wide one such as iPhone Duo's inner display:
     /// an even number, so the gap between columns falls on the fold. Beside the iPad sidebar, as
@@ -49,6 +53,12 @@ struct ProjectsView: View {
                             }
                         }
                     }
+                    // In the bar's overflow menu on iPhone, as the website's quiet link beside the title.
+                    ToolbarItem(placement: .secondaryAction) {
+                        Button { showingDeleted = true } label: {
+                            Label("Deleted projects", systemImage: "trash")
+                        }
+                    }
                 }
                 .navigationDestination(for: Brand.self) { brand in
                     BrandConversationView(
@@ -57,6 +67,45 @@ struct ProjectsView: View {
                     )
                     .id(brand.id)
                 }
+                .navigationDestination(isPresented: $showingDeleted) {
+                    DeletedProjectsView(shell: shell) { brand in
+                        showingDeleted = false
+                        // Opens once Deleted projects has closed.
+                        Task { @MainActor in shell.projectsPath = [brand] }
+                    }
+                }
+                .sheet(item: $renaming) { brand in
+                    RenameProjectSheet(brand: brand) { name in
+                        // Debug sample mode saves nothing.
+                        guard let api = app.backend?.webAPI else { return brand.revision + 1 }
+                        return try await api.renameProject(id: brand.id, to: name)
+                    } onRenamed: { name, revision in
+                        model.renamed(brand.id, to: name, revision: revision)
+                    }
+                }
+                .alert(
+                    "Delete “\(confirmingDelete?.name ?? "")”?",
+                    isPresented: Binding(get: { confirmingDelete != nil }, set: { if !$0 { confirmingDelete = nil } }),
+                    presenting: confirmingDelete
+                ) { brand in
+                    Button("Delete project", role: .destructive) { delete(brand) }
+                    Button("Cancel", role: .cancel) {}
+                } message: { _ in
+                    Text("You can restore it from Deleted projects. Work already started may still finish and use credits.")
+                }
+                .modifier(ProjectFailureAlert(model: lifecycle) {
+                    Task { await shell.reload(using: app.backend) }
+                })
+        }
+    }
+
+    /// Moves a brand to Deleted projects once the person confirmed.
+    private func delete(_ brand: Brand) {
+        lifecycle.change(
+            id: brand.id, name: brand.name, lifecycleVersion: brand.lifecycleVersion, delete: true, api: app.backend?.webAPI
+        ) { _ in
+            model.removed(brand.id)
+            lifecycle.notice = .init(name: brand.name, deleted: true, brand: nil)
         }
     }
 
@@ -95,10 +144,22 @@ struct ProjectsView: View {
 
     private var list: some View {
         ScrollView {
+            if let notice = lifecycle.notice, notice.deleted {
+                ProjectNoticeBar(
+                    text: "“\(notice.name)” moved to Deleted projects.",
+                    action: "View deleted projects",
+                    onAction: {
+                        lifecycle.notice = nil
+                        showingDeleted = true
+                    },
+                    onClose: { lifecycle.notice = nil }
+                )
+                .padding(.horizontal, Tokens.Space.s4)
+                .padding(.top, Tokens.Space.s2)
+            }
             LazyVGrid(columns: columns, spacing: Tokens.Space.s2) {
                 ForEach(shown) { brand in
-                    NavigationLink(value: brand) { BrandRow(brand: brand) }
-                        .buttonStyle(.plain)
+                    card(brand)
                 }
             }
             .padding(.horizontal, Tokens.Space.s4)
@@ -133,6 +194,38 @@ struct ProjectsView: View {
         }
     }
 
+    /// A brand's card: tapping opens it; the options button in its corner, or a long press, renames
+    /// or deletes it. While it is being deleted it shows so and can't be opened.
+    private func card(_ brand: Brand) -> some View {
+        let deleting = lifecycle.workingId == brand.id
+        let items = ProjectCardMenuItems(
+            onRename: { renaming = brand },
+            onDelete: { confirmingDelete = brand }
+        )
+        return NavigationLink(value: brand) { BrandRow(brand: brand, reservesMenu: true) }
+            .buttonStyle(.plain)
+            .contextMenu { if lifecycle.workingId == nil { items } }
+            .overlay(alignment: .topTrailing) {
+                if deleting {
+                    HStack(spacing: Tokens.Space.s2) {
+                        ProgressView()
+                        Text(lifecycle.checking ? "Checking status…" : "Moving to Deleted projects…")
+                            .font(.embelSmall)
+                            .foregroundStyle(Tokens.Palette.textMuted)
+                    }
+                    .padding(Tokens.Space.s3)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .background(Tokens.Palette.bgPaper.opacity(0.85), in: RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
+                    .accessibilityElement(children: .combine)
+                } else {
+                    ProjectCardMenu(name: brand.name, onRename: { renaming = brand }, onDelete: { confirmingDelete = brand })
+                        .disabled(lifecycle.workingId != nil)
+                        .padding(Tokens.Space.s1)
+                }
+            }
+            .disabled(deleting)
+    }
+
     private var loadMore: some View {
         Button {
             Task { await model.loadMore(using: app.backend) }
@@ -149,6 +242,8 @@ struct ProjectsView: View {
 
 private struct BrandRow: View {
     let brand: Brand
+    /// Leaves the top corner to the card's options button.
+    var reservesMenu = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
@@ -173,10 +268,14 @@ private struct BrandRow: View {
                 }
             }
             Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.embelSmall)
-                .foregroundStyle(Tokens.Palette.textMuted)
-                .accessibilityHidden(true)
+            if reservesMenu {
+                Color.clear.frame(width: Tokens.Size.control - Tokens.Space.s4, height: 1)
+            } else {
+                Image(systemName: "chevron.right")
+                    .font(.embelSmall)
+                    .foregroundStyle(Tokens.Palette.textMuted)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(Tokens.Space.s4)
         .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, maxHeight: .infinity, alignment: .topLeading)
