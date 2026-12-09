@@ -30,6 +30,9 @@ struct PlansView: View {
     private var purchases: Purchases { app.purchases }
     private var isOwner: Bool { workspace?.isOwner == true }
     private var store: String? { billing?.store }
+    /// The plan is paid on the website (Stripe) or in the Android app (Google Play): it can't be bought or
+    /// changed here, and Apple would charge for a purchase the server then refuses.
+    private var paysElsewhere: Bool { store == "stripe" || store == "google" }
     private var current: String { billing?.currentPlanId ?? "free" }
 
     var body: some View {
@@ -109,16 +112,20 @@ struct PlansView: View {
             SettingsNote(text: "Only the workspace owner can change the plan.")
         } else if store == "stripe" {
             SettingsNote(text: "This workspace pays for its plan on the Embel website. Change or cancel it there.")
+        } else if store == "google" {
+            SettingsNote(text: "This workspace pays for its plan through Google Play. Change or cancel it in the Google Play Store app on the Android device that bought it.")
         }
         if billing.subscription?.status == "past_due" {
             SettingsNote(
                 text: store == "apple"
                     ? "The last payment through Apple didn’t go through. Apple is trying again; updating the payment method in the Apple account that pays keeps the plan."
+                    : store == "google"
+                    ? "The last payment through Google Play didn’t go through. Google is trying again; updating the payment method in Google Play keeps the plan."
                     : "The last payment for this workspace didn’t go through. The workspace owner can update the payment method on the Embel website to keep the plan.",
                 danger: true
             )
         }
-        if purchases.productsFailed, isOwner, store != "stripe" {
+        if purchases.productsFailed, isOwner, !paysElsewhere {
             SettingsNote(text: "Plans can’t be bought from the App Store right now. Try again later.", danger: true)
         }
     }
@@ -174,7 +181,7 @@ struct PlansView: View {
             }
         } else if let pending = subscription?.pendingPlanId, pending == plan {
             SettingsNote(text: "Starts on \(SettingsDates.renewalDay(subscription?.currentPeriodEnd ?? billing.periodEnd)).")
-        } else if !isOwner || store == "stripe" {
+        } else if !isOwner || paysElsewhere {
             EmptyView()
         } else if store == "apple" && plan == current {
             Button("Manage subscription") { managing = true }
@@ -196,7 +203,7 @@ struct PlansView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            if isOwner, store != "stripe" {
+            if isOwner, !paysElsewhere {
                 Button {
                     Task { await restore() }
                 } label: {
