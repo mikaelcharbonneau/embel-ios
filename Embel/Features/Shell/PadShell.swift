@@ -99,7 +99,18 @@ struct PadShell: View {
             shell.menuOpen = false
             chrome.drawerOpen = chrome.layout != .wide
         }
-        // On iPad, Settings is a section of the sidebar.
+        // On iPad, Plans opens as a sheet over the section.
+        .sheet(isPresented: Binding(get: { shell.plansOpen }, set: { shell.plansOpen = $0 })) {
+            NavigationStack {
+                PlansView(shell: shell)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Done") { shell.plansOpen = false }
+                        }
+                    }
+            }
+        }
+                // On iPad, Settings is a section of the sidebar.
         .onChange(of: shell.settingsOpen, initial: true) {
             guard shell.settingsOpen else { return }
             shell.settingsOpen = false

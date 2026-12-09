@@ -21,6 +21,10 @@ struct AppShell: View {
                     .onChange(of: shell.settingsOpen, initial: true) {
                         if shell.settingsOpen { shell.menuOpen = true }
                     }
+                    // Plans too.
+                    .onChange(of: shell.plansOpen, initial: true) {
+                        if shell.plansOpen { shell.menuOpen = true }
+                    }
             }
         }
         .task { await shell.reload(using: app.backend) }

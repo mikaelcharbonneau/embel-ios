@@ -51,6 +51,9 @@ struct MenuView: View {
             .navigationDestination(isPresented: $shell.settingsOpen) {
                 SettingsView(account: account, shell: shell)
             }
+            .navigationDestination(isPresented: $shell.plansOpen) {
+                PlansView(shell: shell)
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { shell.menuOpen = false } label: {
@@ -66,7 +69,10 @@ struct MenuView: View {
         }
         // On the stack, not its first page: that page disappears whenever Settings is pushed over it,
         // which would close Settings straight away. The stack itself goes only when the Menu closes.
-        .onDisappear { shell.settingsOpen = false }
+        .onDisappear {
+            shell.settingsOpen = false
+            shell.plansOpen = false
+        }
     }
 
     @ViewBuilder private var workspaceGroup: some View {
@@ -78,7 +84,8 @@ struct MenuView: View {
                 .buttonStyle(EmbelRowButtonStyle())
                 if let credits = shell.credits {
                     EmbelGroupDivider()
-                    Button { shell.openSettings(.workspace) } label: {
+                    // As on the website, the credits row opens Plans.
+                    Button { shell.openPlans() } label: {
                         EmbelGroupRow(
                             title: credits.balance == 1 ? "1 credit left this month" : "\(credits.balance) credits left this month",
                             value: "\(credits.planName) plan"

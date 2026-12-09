@@ -153,6 +153,9 @@ struct WorkspaceSettingsView: View {
                 .padding(.horizontal, -Tokens.Space.s4)
                 if let renewal = renewal(billing) { SettingsNote(text: renewal) }
                 if !isOwner { SettingsNote(text: "Only the workspace owner can change the plan.") }
+                NavigationLink("See plans") { PlansView(shell: shell) }
+                    .buttonStyle(EmbelButtonStyle(variant: .secondary))
+                    .fixedSize()
             } else {
                 ProgressView().accessibilityLabel("Loading the plan")
             }

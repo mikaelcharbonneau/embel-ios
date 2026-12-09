@@ -16,7 +16,12 @@ final class AppModel {
         case signedIn(Account)
     }
 
-    private(set) var phase: Phase = .starting
+    private(set) var phase: Phase = .starting {
+        didSet { updatePurchases() }
+    }
+    /// Plans bought with Apple's In-App Purchase. It listens for transactions while someone is signed in,
+    /// so a renewal or a purchase left unfinished reaches the server even when Plans is closed.
+    let purchases = Purchases()
     /// Whether to offer Continue with Google: only when it is switched on in Supabase.
     private(set) var googleEnabled = false
     /// Whether to offer Sign in with Apple: switched on in Supabase, and this build has the capability.
@@ -77,6 +82,14 @@ final class AppModel {
             await backend.signOut()
         }
         phase = .signedOut
+    }
+
+    private func updatePurchases() {
+        if case .signedIn = phase, let api = backend?.webAPI {
+            purchases.start(api: api)
+        } else {
+            purchases.stop()
+        }
     }
 
     func signOut() async {

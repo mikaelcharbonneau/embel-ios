@@ -59,7 +59,7 @@ struct PadSidebar: View {
             .scrollBounceBehavior(.basedOnSize)
             sectionRow("Settings", systemImage: "gearshape", tab: .settings)
             if !collapsed, let credits = shell.credits {
-                Button { shell.openSettings(.workspace); went() } label: {
+                Button { shell.openPlans(); went() } label: {
                     Text("\(credits.balance == 1 ? "1 credit left" : "\(credits.balance) credits left") · \(credits.planName) plan")
                         .font(.embelSmall)
                         .foregroundStyle(Tokens.Palette.textMuted)
@@ -68,7 +68,7 @@ struct PadSidebar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint("Opens the workspace's plan and credits")
+                .accessibilityHint("Opens Plans")
             }
             accountMenu
         }

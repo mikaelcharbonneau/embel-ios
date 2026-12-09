@@ -14,6 +14,8 @@ final class ShellModel {
     var menuOpen = false
     /// Settings is asked for: on iPhone it opens inside the Menu, on iPad as the sidebar's section.
     var settingsOpen = false
+    /// Plans is asked for: on iPhone it opens inside the Menu, on iPad as a sheet.
+    var plansOpen = false
     /// The Settings category to show: Account, Workspace or Usage.
     var settingsCategory: SettingsView.Category = .account
     /// Counts New brand requests, so Home can leave a brand it started and show its prompt again.
@@ -46,7 +48,7 @@ final class ShellModel {
     @ObservationIgnored private var debugStartApplied = false
 
     /// Debug builds only: start on a given screen, for screenshots where nothing can tap.
-    /// `-EmbelDebugScreen projects|library|styles|settings|workspace|usage|menu|brand|panel` as a launch argument (on iPad, `menu`
+    /// `-EmbelDebugScreen projects|library|styles|settings|workspace|usage|plans|menu|brand|panel` as a launch argument (on iPad, `menu`
     /// opens the sidebar drawer and `panel` a brand with "the brand so far" showing).
     private func applyDebugStart() {
         guard !debugStartApplied else { return }
@@ -56,6 +58,7 @@ final class ShellModel {
         case "library": tab = .library
         case "styles": tab = .styles
         case "menu": menuOpen = true
+        case "plans": openPlans()
         case "settings", "workspace", "usage":
             openSettings(UserDefaults.standard.string(forKey: "EmbelDebugScreen") == "workspace" ? .workspace
                 : UserDefaults.standard.string(forKey: "EmbelDebugScreen") == "usage" ? .usage : .account)
@@ -77,6 +80,11 @@ final class ShellModel {
     func openSettings(_ category: SettingsView.Category = .account) {
         settingsCategory = category
         settingsOpen = true
+    }
+
+    /// Opens Plans, from anywhere.
+    func openPlans() {
+        plansOpen = true
     }
 
     /// Goes to Home, where a brand starts.
