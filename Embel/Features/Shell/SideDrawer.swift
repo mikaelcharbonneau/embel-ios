@@ -104,8 +104,8 @@ final class DrawerDrive {
         }
         withAnimation(animation, completionCriteria: .logicallyComplete) {
             closed = goal
-        } completion: {
-            Task { @MainActor [weak self] in
+        } completion: { [weak self] in
+            Task { @MainActor in
                 guard let self, self.settles == run else { return }
                 self.moving = false
             }
