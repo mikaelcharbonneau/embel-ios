@@ -170,12 +170,12 @@ Embel/
 
 ## Tests, and what happens when something fails
 
-- **Run the tests** with Product, Test (Command-U) on the **EmbelTests** scheme, or from Terminal
+- **Run the tests** with Product, Test (Command-U) on the **Embel** scheme, or from Terminal
   (use any iPhone simulator you have installed):
 
   ```
-  xcodebuild test -project Embel.xcodeproj -scheme EmbelTests \
-    -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+  xcodebuild test -project Embel.xcodeproj -scheme Embel \
+    -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
   ```
 
   They are in `EmbelTests/`, written with Swift Testing. They need no account, no network and no

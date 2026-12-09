@@ -45,7 +45,7 @@ jobs:
           set -o pipefail
           # Any available iPhone simulator will do: the tests need no network and no account.
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
-          xcodebuild test -project Embel.xcodeproj -scheme EmbelTests \
+          xcodebuild test -project Embel.xcodeproj -scheme Embel \
             -destination "platform=iOS Simulator,id=$DEVICE" CODE_SIGNING_ALLOWED=NO | tail -n 200
       - name: Check the privacy manifest and Info.plist
         run: |

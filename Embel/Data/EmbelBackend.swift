@@ -29,8 +29,11 @@ final class EmbelBackend: Sendable {
                 let session = try await client.auth.session
                 return (session.accessToken, session.user.id.uuidString.lowercased())
             } catch let error as AuthError {
-                // Supabase says there is no session (any more). Anything else, such as no network to
-                // refresh it with, is left for the web API to report as no connection.
+                // Supabase removes the stored session only when the server has ended it. A refresh
+                // refused for another reason (too many requests, a server fault) keeps it, so that
+                // is thrown on as it is, like having no network, for the web API to report as no
+                // connection. Only a session that is gone means signed out.
+                guard client.auth.currentSession == nil else { throw error }
                 Log.auth.notice("No session for a request: \(error.errorCode.rawValue, privacy: .public)")
                 throw WebAPIError.signedOut
             }
@@ -44,8 +47,9 @@ final class EmbelBackend: Sendable {
     ///
     /// A session that could not be refreshed just now (the app was opened without a connection) is
     /// still a session: the person stays signed in, and each screen says what it couldn't load.
-    /// Supabase forgets the stored session itself when the server refuses it, so a login that was
-    /// revoked or deleted still ends here.
+    /// Supabase removes the stored session itself when the server says it has ended (signed out
+    /// elsewhere, expired for good, the refresh token already used, the account banned), so a login
+    /// that was revoked or deleted still ends here.
     func currentEmail() async -> String? {
         do {
             return try await client.auth.session.user.email ?? ""
