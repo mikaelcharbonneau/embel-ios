@@ -19,6 +19,7 @@ struct MenuView: View {
     }
 
     var body: some View {
+        @Bindable var shell = shell
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.Space.s6) {
@@ -47,6 +48,12 @@ struct MenuView: View {
             }
             .background(Tokens.Palette.bgCanvas)
             .fullScreenCover(isPresented: $deletingAccount) { DeleteAccountView(account: account) }
+            .navigationDestination(isPresented: $shell.settingsOpen) {
+                SettingsView(account: account, shell: shell)
+            }
+            .navigationDestination(isPresented: $shell.plansOpen) {
+                PlansView(shell: shell)
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { shell.menuOpen = false } label: {
@@ -60,26 +67,59 @@ struct MenuView: View {
                 }
             }
         }
+        // On the stack, not its first page: that page disappears whenever Settings is pushed over it,
+        // which would close Settings straight away. The stack itself goes only when the Menu closes.
+        .onDisappear {
+            shell.settingsOpen = false
+            shell.plansOpen = false
+        }
     }
 
     @ViewBuilder private var workspaceGroup: some View {
         if let workspace = shell.brands.workspace {
             EmbelGroup(title: "Workspace") {
-                EmbelGroupRow(title: workspace.name)
+                Button { shell.openSettings(.workspace) } label: {
+                    EmbelGroupRow(title: workspace.name, subtitle: "Switch or manage workspaces", showsChevron: true)
+                }
+                .buttonStyle(EmbelRowButtonStyle())
                 if let credits = shell.credits {
                     EmbelGroupDivider()
-                    EmbelGroupRow(
-                        title: credits.balance == 1 ? "1 credit left this month" : "\(credits.balance) credits left this month",
-                        value: "\(credits.planName) plan"
-                    )
+                    // As on the website, the credits row opens Plans.
+                    Button { shell.openPlans() } label: {
+                        EmbelGroupRow(
+                            title: credits.balance == 1 ? "1 credit left this month" : "\(credits.balance) credits left this month",
+                            value: "\(credits.planName) plan",
+                            showsChevron: true
+                        )
+                    }
+                    .buttonStyle(EmbelRowButtonStyle())
                 }
             }
+        } else if loading {
+            placeholderGroup("Workspace", rows: 2)
         }
+    }
+
+    /// Before the workspace has loaded: grey rows in place of its groups, so Account doesn't jump.
+    private var loading: Bool { shell.brands.status == .loading && shell.brands.workspace == nil }
+
+    private func placeholderGroup(_ title: String, rows: Int) -> some View {
+        EmbelGroup(title: title) {
+            ForEach(0..<rows, id: \.self) { index in
+                if index > 0 { EmbelGroupDivider() }
+                EmbelGroupRow(title: "Loading this workspace", subtitle: "Please wait")
+            }
+        }
+        .redacted(reason: .placeholder)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading \(title.lowercased())")
     }
 
     @ViewBuilder private var recentGroup: some View {
         let recent = Array(shell.brands.brands.prefix(Self.recentCount))
-        if !recent.isEmpty {
+        if loading {
+            placeholderGroup("Recent projects", rows: 3)
+        } else if !recent.isEmpty {
             EmbelGroup(title: "Recent projects") {
                 ForEach(Array(recent.enumerated()), id: \.element.id) { index, brand in
                     if index > 0 { EmbelGroupDivider() }
@@ -95,6 +135,11 @@ struct MenuView: View {
     private var accountGroup: some View {
         EmbelGroup(title: "Account") {
             EmbelGroupRow(title: account.email)
+            EmbelGroupDivider()
+            Button { shell.openSettings(.account) } label: {
+                EmbelGroupRow(title: "Settings", showsChevron: true)
+            }
+            .buttonStyle(EmbelRowButtonStyle())
             EmbelGroupDivider()
             Button {
                 Task { await app.signOut() }

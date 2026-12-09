@@ -13,7 +13,8 @@ EMBEL_WEB_HOST = www.embel.xyz
 
 // Sign in with Apple. The App Store requires it beside Continue with Google (guideline 4.8). It needs
 // the capability on the App ID, which a free Personal Team cannot have: to install on your own iPhone
-// with a free team, set both to empty in Local.xcconfig (EMBEL_APPLE_SIGN_IN = and EMBEL_ENTITLEMENTS =).
+// with a free team, set them in Local.xcconfig to EMBEL_APPLE_SIGN_IN = and
+// EMBEL_ENTITLEMENTS = Config/FreeTeam.entitlements (an empty value is refused by Xcode 27).
 EMBEL_APPLE_SIGN_IN = YES
 EMBEL_ENTITLEMENTS = Config/Embel.entitlements
 

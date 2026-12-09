@@ -33,7 +33,7 @@ final class BrandsModel {
             ("Northlight Studio", "A two-person architecture practice for small homes."),
             ("Pilot Bakery", "A sourdough bakery that sells out by noon."),
         ]
-        workspace = Workspace(id: "sample", name: "Sample Studio", role: "owner")
+        workspace = Workspace(id: ShellModel.sampleWorkspaceId, name: "Sample Studio", role: "owner")
         brands = names.enumerated().map { index, item in
             Brand(
                 id: "sample-\(index)", name: item.0, idea: item.1,

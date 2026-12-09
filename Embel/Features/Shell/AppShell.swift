@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The signed-in app. On iPhone and iPhone Duo it is three tabs with the Menu page; on iPad it is
+/// The signed-in app. On iPhone and iPhone Duo it is four tabs with the Menu page; on iPad it is
 /// the sidebar (`PadShell`) at every window size.
 struct AppShell: View {
     let account: Account
@@ -17,13 +17,21 @@ struct AppShell: View {
                     .fullScreenCover(isPresented: $shell.menuOpen) {
                         MenuView(account: account, shell: shell)
                     }
+                    // On iPhone, Settings lives inside the Menu.
+                    .onChange(of: shell.settingsOpen, initial: true) {
+                        if shell.settingsOpen { shell.menuOpen = true }
+                    }
+                    // Plans too.
+                    .onChange(of: shell.plansOpen, initial: true) {
+                        if shell.plansOpen { shell.menuOpen = true }
+                    }
             }
         }
         .task { await shell.reload(using: app.backend) }
     }
 }
 
-/// Three tabs, each with its own navigation.
+/// Four tabs, each with its own navigation, as the web app's sidebar has Home, Projects, Library and Styles.
 ///
 /// Everything in the bars is a standard tab or toolbar item with a title and a symbol, so on
 /// iPhone Duo the system can draw them down the side of the screen: the Menu button and the
@@ -43,6 +51,9 @@ struct PhoneTabs: View {
             LibraryView(shell: shell)
                 .tabItem { TabLabel("Library", systemImage: "books.vertical") }
                 .tag(ShellModel.Tab.library)
+            StylesView(shell: shell)
+                .tabItem { TabLabel("Styles", systemImage: "paintpalette") }
+                .tag(ShellModel.Tab.styles)
         }
     }
 }

@@ -85,8 +85,8 @@ answer (`ITSAppUsesNonExemptEncryption` = NO), a launch screen, and Terms, Priva
 Still to do outside the code:
 
 1. **Apple Developer Program** (paid): a free Personal Team cannot submit, or sign Sign in with Apple.
-   Until then, set `EMBEL_APPLE_SIGN_IN =` and `EMBEL_ENTITLEMENTS =` in `Local.xcconfig` to install
-   on your own iPhone.
+   Until then, set `EMBEL_APPLE_SIGN_IN =` and `EMBEL_ENTITLEMENTS = Config/FreeTeam.entitlements` in
+   `Local.xcconfig` to install on your own iPhone (Xcode 27 refuses an empty `EMBEL_ENTITLEMENTS`).
 2. **Bundle id**: register `com.embel.ios` (or your own) with the Sign in with Apple capability.
 3. **Supabase**: Authentication, Sign In / Providers, Apple: switch it on and add the bundle id under
    Client IDs (no secret key is needed for the app alone). Add `embel://auth-callback` to the

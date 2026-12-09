@@ -52,15 +52,23 @@ struct PadSidebar: View {
                     sectionRow("Home", systemImage: "house", tab: .home)
                     sectionRow("Projects", systemImage: "folder", tab: .projects)
                     sectionRow("Library", systemImage: "books.vertical", tab: .library)
+                    sectionRow("Styles", systemImage: "paintpalette", tab: .styles)
                     if !collapsed { recent }
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
+            sectionRow("Settings", systemImage: "gearshape", tab: .settings)
             if !collapsed, let credits = shell.credits {
-                Text("\(credits.balance == 1 ? "1 credit left" : "\(credits.balance) credits left") · \(credits.planName) plan")
-                    .font(.embelSmall)
-                    .foregroundStyle(Tokens.Palette.textMuted)
-                    .padding(.horizontal, Tokens.Space.s3)
+                Button { shell.openPlans(); went() } label: {
+                    Text("\(credits.balance == 1 ? "1 credit left" : "\(credits.balance) credits left") · \(credits.planName) plan")
+                        .font(.embelSmall)
+                        .foregroundStyle(Tokens.Palette.textMuted)
+                        .padding(.horizontal, Tokens.Space.s3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens Plans")
             }
             accountMenu
         }
@@ -111,20 +119,27 @@ struct PadSidebar: View {
         }
     }
 
-    /// Display only for now: switching workspace stays on the web.
+    /// The current workspace; choosing it opens Settings, Workspace, to switch or manage it.
     private func workspaceRow(_ workspace: Workspace) -> some View {
-        HStack(spacing: Tokens.Space.s3) {
-            initial(of: workspace.name)
-            Text(workspace.name)
-                .font(.embelLabel)
-                .foregroundStyle(Tokens.Palette.text)
-                .lineLimit(1)
-            Spacer(minLength: 0)
+        Button { shell.openSettings(.workspace); went() } label: {
+            HStack(spacing: Tokens.Space.s3) {
+                initial(of: workspace.name)
+                Text(workspace.name)
+                    .font(.embelLabel)
+                    .foregroundStyle(Tokens.Palette.text)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.embelCaption)
+                    .foregroundStyle(Tokens.Palette.textMuted)
+            }
+            .padding(.horizontal, Tokens.Space.s3)
+            .frame(minHeight: Tokens.Size.control)
+            .contentShape(controlShape)
         }
-        .padding(.horizontal, Tokens.Space.s3)
-        .frame(minHeight: Tokens.Size.control)
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
         .accessibilityLabel("Workspace: \(workspace.name)")
+        .accessibilityHint("Switch or manage workspaces")
     }
 
     @ViewBuilder private var newBrand: some View {
@@ -207,6 +222,7 @@ struct PadSidebar: View {
     private var accountMenu: some View {
         Menu {
             Section(account.email) {
+                Button("Settings", systemImage: "gearshape") { shell.openSettings(.account); went() }
                 Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") {
                     Task { await app.signOut() }
                 }

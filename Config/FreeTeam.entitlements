@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- No capabilities: for installing on your own iPhone with a free Personal Team (see Local.example.xcconfig). -->
+<plist version="1.0">
+<dict/>
+</plist>

@@ -177,7 +177,7 @@ struct LibraryView: View {
             EmbelEmptyState(
                 systemImage: "photo.on.rectangle",
                 title: "Your library is empty",
-                message: "Files Embel makes for your brands will appear here."
+                message: "Logos, images and files from your brands are kept here. Start a brand to fill it."
             ) {
                 Button("New brand") { shell.newBrand() }
                     .buttonStyle(EmbelButtonStyle())

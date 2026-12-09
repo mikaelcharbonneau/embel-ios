@@ -261,6 +261,24 @@ struct EmbelErrorMessage: View {
     }
 }
 
+/// A neutral inline message (`.inline-message`): a bordered box for information, not an error.
+struct EmbelNotice: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.embelSmall)
+            .foregroundStyle(Tokens.Palette.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Tokens.Space.s4)
+            .padding(.vertical, Tokens.Space.s3)
+            .overlay(
+                RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
+                    .strokeBorder(Tokens.Palette.border, lineWidth: Tokens.Size.border)
+            )
+    }
+}
+
 /// The page empty state: a small visual, a title, a sentence and an optional action.
 struct EmbelEmptyState<Action: View>: View {
     let systemImage: String
