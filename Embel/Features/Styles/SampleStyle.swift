@@ -40,7 +40,8 @@ enum SampleStyle {
     ]
 
     private static let fallbackPalette = ["#efe8dc", "#cdbfa6", "#8c6a4a", "#6f7559", "#2e2a25"]
-    private static let paletteNames = ["Ground", "Sand", "Clay", "Olive", "Ink"]
+    // In lightness order: the olive green (#6f7559) is a little lighter than the clay brown (#8c6a4a).
+    private static let paletteNames = ["Ground", "Sand", "Olive", "Clay", "Ink"]
 
     /// Small words a photo's description starts with, skipped when naming.
     private static let filler: Set<String> = [
