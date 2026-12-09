@@ -515,6 +515,7 @@ private struct OptionCard: View {
                     Text(option.label)
                         .font(.embelTitleSmall)
                         .foregroundStyle(Tokens.Palette.text)
+                        .multilineTextAlignment(.leading)
                     if option.recommended { RecommendedTag() }
                 }
                 Text(option.description)

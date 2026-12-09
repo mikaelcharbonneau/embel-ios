@@ -328,12 +328,12 @@ struct WorkspaceSettingsView: View {
 
     private var confirmTitle: String {
         switch confirm {
-        case .remove(let member): "Remove \(member.label)?"
+        case .remove(let member): "Remove \(Wording.shortened(member.label))?"
         case .leave: "Leave this workspace?"
         case .newLink: "Make a new invite link?"
         case .turnOffLink: "Turn off the invite link?"
-        case .transfer(let candidate): "Make \(candidate.label) the owner?"
-        case .delete: "Delete \(current?.name ?? "this workspace")?"
+        case .transfer(let candidate): "Make \(Wording.shortened(candidate.label)) the owner?"
+        case .delete: "Delete \(current.map { Wording.shortened($0.name) } ?? "this workspace")?"
         case nil: ""
         }
     }
