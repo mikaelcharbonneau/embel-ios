@@ -203,8 +203,13 @@ final class BrandConversationModel {
 
     /// How many more files this brand can hold, or `nil` when that could not be read.
     func fileRoom() async -> Int? {
-        guard let api, let projectId, let held = try? await api.attachedFileCount(projectId: projectId) else { return nil }
-        return max(0, AttachmentLimits.maxFiles - held)
+        guard let api, let projectId else { return nil }
+        do {
+            return AttachmentLimits.room(alreadyHeld: try await api.attachedFileCount(projectId: projectId))
+        } catch {
+            // The web API has logged why. The server still refuses a file too many.
+            return nil
+        }
     }
 
     /// Uploads the pictures (each once, even across retries) and adds them to the brand.
@@ -226,11 +231,16 @@ final class BrandConversationModel {
     /// long never holds the message back: the files stay with the brand and the next Strategy
     /// step reads them.
     private func readFiles(api: EmbelWebAPI, projectId: String) async {
-        guard let runId = try? await api.readAttachedFiles(projectId: projectId) else { return }
-        let deadline = ContinuousClock.now + .seconds(200)
-        while ContinuousClock.now < deadline {
-            guard (try? await Task.sleep(for: .milliseconds(2500))) != nil else { return }
-            guard (try? await api.isReadingAttachedFiles(projectId: projectId, runId: runId)) == true else { return }
+        do {
+            let runId = try await api.readAttachedFiles(projectId: projectId)
+            let deadline = ContinuousClock.now + .seconds(200)
+            while ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(2500))
+                guard try await api.isReadingAttachedFiles(projectId: projectId, runId: runId) else { return }
+            }
+            Log.api.notice("Reading a brand's files took over 200 seconds; the message went ahead")
+        } catch {
+            // Deliberately not shown: the message goes ahead either way. The web API has logged why.
         }
     }
 
@@ -248,8 +258,13 @@ final class BrandConversationModel {
         } catch WebAPIError.busy {
             // The brand changed somewhere else (the website, another device): show where it is now.
             sending = false
-            conversation = (try? await api.conversation(projectId: projectId)) ?? conversation
-            actionError = "This brand changed somewhere else. Here is where it is now."
+            do {
+                received(try await api.conversation(projectId: projectId))
+                actionError = "This brand changed somewhere else. Here is where it is now."
+            } catch {
+                // What is on screen is then still the older reading, so it must not say otherwise.
+                actionError = "This brand changed somewhere else, and its latest state couldn’t be loaded. Check your connection and open it again."
+            }
         } catch {
             sending = false
             actionError = (error as? WebAPIError ?? .offline).message

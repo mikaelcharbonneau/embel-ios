@@ -4,18 +4,35 @@ import Foundation
 /// The web app's API (`/api/...`), called as the signed-in person. Each request carries their Supabase
 /// access token (`Authorization: Bearer`) and their user id (`X-Embel-Account`), the way the website's
 /// requests carry its session cookie. See docs/iphone-app-access.md in the web app's repository.
+///
+/// Every failure leaves here as a `WebAPIError` (or the more specific `ProjectChangeFailure` and
+/// `AppleTransactionFailure`), or as `CancellationError` when the task was cancelled. What is behind
+/// a failure is written to the log (`Log.api`).
 final class EmbelWebAPI: Sendable {
     typealias Credentials = @Sendable () async throws -> (token: String, userId: String)
+    /// How a request leaves the app. `upload` is the body of an upload, sent apart from the request.
+    typealias Transport = @Sendable (_ request: URLRequest, _ upload: Data?) async throws -> (Data, URLResponse)
 
     private let baseURL: URL
     private let credentials: Credentials
+    private let transport: Transport
     /// Signs the requests that start AI work with Apple App Attest (see `AppAttest.swift`).
     private let attestor: AppAttestor
 
-    init(baseURL: URL, attestor: AppAttestor = AppAttestor(), credentials: @escaping Credentials) {
+    /// The app sends through `URLSession`; tests pass a `transport` that answers from memory.
+    init(
+        baseURL: URL, attestor: AppAttestor = AppAttestor(), transport: @escaping Transport = EmbelWebAPI.urlSession,
+        credentials: @escaping Credentials
+    ) {
         self.baseURL = baseURL
         self.attestor = attestor
+        self.transport = transport
         self.credentials = credentials
+    }
+
+    static let urlSession: Transport = { request, upload in
+        if let upload { return try await URLSession.shared.upload(for: request, from: upload) }
+        return try await URLSession.shared.data(for: request)
     }
 
     // MARK: Brands
@@ -122,11 +139,16 @@ final class EmbelWebAPI: Sendable {
             throw Self.renameFailure(WebAPIError.refused(code))
         } catch {
             if error is CancellationError { throw error }
-            // A conflict, a lost answer or a server failure may hide a saved name.
-            if let reloaded = try? await savedProject(id: id),
-               reloaded.currentRevision > saved.currentRevision, reloaded.displayName == name {
-                return reloaded.currentRevision
-            }
+            // A conflict, a lost answer or a server failure may hide a saved name. If the brand
+            // can't be read either, the first failure is the one to report.
+            do {
+                let reloaded = try await savedProject(id: id)
+                if reloaded.currentRevision > saved.currentRevision, reloaded.displayName == name {
+                    return reloaded.currentRevision
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {}
             if case WebAPIError.busy = error {
                 throw ProjectChangeFailure(
                     message: "This project changed while you were renaming it. Try again to save the new name.",
@@ -295,20 +317,19 @@ final class EmbelWebAPI: Sendable {
             guard download.versionId.lowercased() == version.versionId.lowercased(),
                   download.contentHash == version.contentHash, download.url.scheme == "https"
             else { throw WebAPIError.unexpectedAnswer }
-            do {
-                let (body, response) = try await URLSession.shared.data(from: download.url)
-                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw WebAPIError.unexpectedAnswer }
-                data = body
-            } catch let error as WebAPIError {
-                throw error
-            } catch let error as URLError where error.code == .cancelled {
-                throw CancellationError()
-            } catch {
-                throw WebAPIError.offline
+            // The signed address is the storage service's own: no login goes with it.
+            let (status, body) = try await exchange(URLRequest(url: download.url))
+            guard status == 200 else {
+                Log.files.error("A file's signed address answered \(status, privacy: .public)")
+                throw WebAPIError.unexpectedAnswer
             }
+            data = body
         }
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        guard hash == version.contentHash else { throw WebAPIError.unexpectedAnswer }
+        guard hash == version.contentHash else {
+            Log.files.error("A file's bytes did not match its hash (version \(version.versionId, privacy: .public))")
+            throw WebAPIError.unexpectedAnswer
+        }
         return data
     }
 
@@ -318,36 +339,17 @@ final class EmbelWebAPI: Sendable {
     /// against the hash and reads the picture before accepting it; a retry with the same request
     /// key returns the first upload.
     func upload(_ picture: AttachedPicture) async throws -> String {
-        guard let url = URL(string: "/api/home/attachments", relativeTo: baseURL),
-              let name = picture.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
-        else { throw WebAPIError.unexpectedAnswer }
-        let (token, userId) = try await credentials()
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 60
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(picture.mimeType, forHTTPHeaderField: "Content-Type")
-        request.setValue(name, forHTTPHeaderField: "X-Fluid-Attachment-Name")
-        request.setValue(picture.requestKey.uuidString.lowercased(), forHTTPHeaderField: "X-Fluid-Request-Key")
-        request.setValue(picture.contentHash, forHTTPHeaderField: "X-Fluid-Content-Hash")
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await URLSession.shared.upload(for: request, from: picture.data)
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
-        } catch {
-            throw WebAPIError.offline
-        }
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw WebAPIError.unexpectedAnswer }
-        guard (200..<300).contains(status) else {
-            let code = (try? JSONDecoder().decode(ErrorAnswer.self, from: data))?.error.code
-            throw WebAPIError(status: status, code: code)
-        }
-        guard let answer = try? JSONDecoder().decode(UploadedAttachmentResponse.self, from: data) else {
+        guard let name = picture.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
             throw WebAPIError.unexpectedAnswer
         }
+        let answer: UploadedAttachmentResponse = try await sendBytes(
+            "POST", "/api/home/attachments", data: picture.data, contentType: picture.mimeType,
+            headers: [
+                "X-Fluid-Attachment-Name": name,
+                "X-Fluid-Request-Key": picture.requestKey.uuidString.lowercased(),
+                "X-Fluid-Content-Hash": picture.contentHash,
+            ]
+        )
         return answer.attachment.id
     }
 
@@ -388,82 +390,24 @@ final class EmbelWebAPI: Sendable {
     func sendBytes<Answer: Decodable>(
         _ method: String, _ path: String, data: Data, contentType: String, headers: [String: String] = [:]
     ) async throws -> Answer {
-        guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
-        let (token, userId) = try await credentials()
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.timeoutInterval = 60
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var request = try await self.request(method, path, timeout: 60).request
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        let (body, response): (Data, URLResponse)
-        do {
-            (body, response) = try await URLSession.shared.upload(for: request, from: data)
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
-        } catch {
-            throw WebAPIError.offline
-        }
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw WebAPIError.unexpectedAnswer }
-        guard (200..<300).contains(status) else {
-            let code = (try? JSONDecoder().decode(ErrorAnswer.self, from: body))?.error.code
-            throw WebAPIError(status: status, code: code)
-        }
-        guard let answer = try? JSONDecoder().decode(Answer.self, from: body) else { throw WebAPIError.unexpectedAnswer }
-        return answer
+        return try decoded(try await accepted(request, upload: data), answering: request)
     }
 
     /// Sends a JSON body and returns the answer's raw bytes (a download such as the data export).
     func sendForBytes<Body: Encodable>(
         _ method: String, _ path: String, body: Body, accept: String, timeout: TimeInterval = 60
     ) async throws -> Data {
-        guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
-        let (token, userId) = try await credentials()
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.timeoutInterval = timeout
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
-        request.setValue(accept, forHTTPHeaderField: "Accept")
+        var request = try await self.request(method, path, accept: accept, timeout: timeout).request
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
-        } catch {
-            throw WebAPIError.offline
-        }
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw WebAPIError.unexpectedAnswer }
-        guard (200..<300).contains(status) else {
-            let code = (try? JSONDecoder().decode(ErrorAnswer.self, from: data))?.error.code
-            throw WebAPIError(status: status, code: code)
-        }
-        return data
+        return try await accepted(request)
     }
 
     func bytes(_ path: String, accept: String) async throws -> Data {
-        guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
-        let (token, userId) = try await credentials()
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 30
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
-        request.setValue(accept, forHTTPHeaderField: "Accept")
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
-        } catch {
-            throw WebAPIError.offline
-        }
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw WebAPIError.unexpectedAnswer }
-        guard (200..<300).contains(status) else { throw WebAPIError(status: status, code: nil) }
-        return data
+        try await accepted(try await self.request("GET", path, accept: accept, timeout: 30).request)
     }
 
     // MARK: AI steps
@@ -516,36 +460,33 @@ final class EmbelWebAPI: Sendable {
     /// the workspace its plan. Throws `AppleTransactionFailure`, whose `definite` says whether the
     /// transaction may be finished (the server answered for good) or must stay for a retry.
     func recordAppleTransaction(_ signedTransaction: String, workspaceId: String) async throws -> BillingSummary {
-        guard let url = URL(string: "/api/billing/apple/transactions", relativeTo: baseURL) else {
+        // Apple has already taken the payment when this runs, so every failure here says whether the
+        // server answered: one that didn't (no connection, no login, an unreadable answer) is sent again.
+        let status: Int
+        let data: Data
+        var request: URLRequest
+        do {
+            request = try await self.request("POST", "/api/billing/apple/transactions", timeout: 30).request
+            request.setValue(workspaceId.lowercased(), forHTTPHeaderField: "X-Embel-Workspace")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(AppleTransactionBody(signedTransaction: signedTransaction))
+            (status, data) = try await exchange(request)
+        } catch WebAPIError.signedOut {
+            throw AppleTransactionFailure(status: 401, code: nil)
+        } catch is WebAPIError {
             throw AppleTransactionFailure(status: nil, code: nil)
         }
-        let (token, userId) = try await credentials()
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 30
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
-        request.setValue(workspaceId.lowercased(), forHTTPHeaderField: "X-Embel-Workspace")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(AppleTransactionBody(signedTransaction: signedTransaction))
-        let (data, response): (Data, URLResponse)
+        guard (200..<300).contains(status) else {
+            let failure = AppleTransactionFailure(status: status, code: Self.errorCode(in: data))
+            Log.purchases.error("The server did not record a purchase: \(Log.summary(of: failure), privacy: .public)")
+            throw failure
+        }
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
+            let answer: AppleBillingAnswer = try decoded(data, answering: request)
+            return answer.billing
         } catch {
             throw AppleTransactionFailure(status: nil, code: nil)
         }
-        let status = (response as? HTTPURLResponse)?.statusCode
-        guard let status, (200..<300).contains(status) else {
-            let code = (try? JSONDecoder().decode(ErrorAnswer.self, from: data))?.error.code
-            throw AppleTransactionFailure(status: status, code: code)
-        }
-        guard let answer = try? JSONDecoder().decode(AppleBillingAnswer.self, from: data) else {
-            throw AppleTransactionFailure(status: nil, code: nil)
-        }
-        return answer.billing
     }
 
     // MARK: Transport
@@ -568,7 +509,7 @@ final class EmbelWebAPI: Sendable {
             return try await sendOnce(method, path, body: body, signed: true, timeout: timeout)
         } catch WebAPIError.refused(.some("app_attest_required")) {
             // The server doesn't know this key (a reinstall, or it was revoked): attest a new one.
-            let (_, userId) = try await credentials()
+            let (_, userId) = try await login()
             await attestor.forgetKey(for: userId)
         }
         return try await sendOnce(method, path, body: body, signed: true, timeout: timeout)
@@ -577,14 +518,8 @@ final class EmbelWebAPI: Sendable {
     private func sendOnce<Body: Encodable, Answer: Decodable>(
         _ method: String, _ path: String, body: Body?, signed: Bool, timeout: TimeInterval
     ) async throws -> Answer {
-        guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
-        let (token, userId) = try await credentials()
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.timeoutInterval = timeout
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let made = try await self.request(method, path, timeout: timeout)
+        var request = made.request
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)
@@ -592,9 +527,9 @@ final class EmbelWebAPI: Sendable {
         if signed {
             let headers = await attestor.headers(
                 method: method,
-                path: url.absoluteURL.path(percentEncoded: true),
+                path: request.url?.absoluteURL.path(percentEncoded: true) ?? path,
                 body: request.httpBody ?? Data(),
-                userId: userId,
+                userId: made.userId,
                 challenge: { [self] in try await attestChallenge() },
                 register: { [self] keyId, attestation, challenge in
                     try await registerAttestedKey(keyId: keyId, attestation: attestation, challenge: challenge)
@@ -602,24 +537,95 @@ final class EmbelWebAPI: Sendable {
             )
             for (name, value) in headers ?? [:] { request.setValue(value, forHTTPHeaderField: name) }
         }
-        let (data, response): (Data, URLResponse)
+        return try decoded(try await accepted(request), answering: request)
+    }
+
+    /// A request to the web app as the signed-in person, and whose login it carries.
+    private func request(
+        _ method: String, _ path: String, accept: String = "application/json", timeout: TimeInterval
+    ) async throws -> (request: URLRequest, userId: String) {
+        guard let url = URL(string: path, relativeTo: baseURL) else { throw WebAPIError.unexpectedAnswer }
+        let (token, userId) = try await login()
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = timeout
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(userId, forHTTPHeaderField: "X-Embel-Account")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        return (request, userId)
+    }
+
+    /// The person's access token and user id. `credentials` says `WebAPIError.signedOut` when the
+    /// session has ended; a login that can't be read for another reason (refreshing it needs the
+    /// network) counts as no connection.
+    private func login() async throws -> (token: String, userId: String) {
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            return try await credentials()
+        } catch let error as WebAPIError {
+            throw error
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch {
+            Log.api.error("The login could not be read: \(Log.summary(of: error), privacy: .public)")
+            throw WebAPIError.offline
+        }
+    }
+
+    /// Sends a request and returns the answer's status and body, whatever the status.
+    private func exchange(_ request: URLRequest, upload: Data? = nil) async throws -> (status: Int, body: Data) {
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await transport(request, upload)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            Log.api.error("\(Self.name(of: request), privacy: .public) got no answer: \(Log.summary(of: error), privacy: .public)")
             throw WebAPIError.offline
         }
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw WebAPIError.unexpectedAnswer }
+        return (status, data)
+    }
+
+    /// Sends a request and returns the body of a successful answer. Any other status is thrown as
+    /// the failure it stands for.
+    private func accepted(_ request: URLRequest, upload: Data? = nil) async throws -> Data {
+        let (status, body) = try await exchange(request, upload: upload)
         guard (200..<300).contains(status) else {
-            let code = (try? JSONDecoder().decode(ErrorAnswer.self, from: data))?.error.code
-            throw WebAPIError(status: status, code: code)
+            let failure = WebAPIError(status: status, code: Self.errorCode(in: body))
+            Log.api.notice(
+                "\(Self.name(of: request), privacy: .public) answered \(status, privacy: .public): \(Log.summary(of: failure), privacy: .public)"
+            )
+            throw failure
         }
+        return body
+    }
+
+    /// Reads a successful answer. One that doesn't fit is `.unexpectedAnswer`; the log says which
+    /// field didn't fit.
+    private func decoded<Answer: Decodable>(_ body: Data, answering request: URLRequest) throws -> Answer {
         do {
-            return try JSONDecoder().decode(Answer.self, from: data)
+            return try JSONDecoder().decode(Answer.self, from: body)
         } catch {
+            Log.api.error(
+                "The answer to \(Self.name(of: request), privacy: .public) could not be read: \(Log.summary(of: error), privacy: .public)"
+            )
             throw WebAPIError.unexpectedAnswer
         }
+    }
+
+    /// The code a refusal carries (`{"error": {"code": …}}`). A refusal without one is told by its status.
+    static func errorCode(in body: Data) -> String? {
+        (try? JSONDecoder().decode(ErrorAnswer.self, from: body))?.error.code
+    }
+
+    /// "POST /api/projects/…/generations": the method and the path, without the query (a search's
+    /// words travel there).
+    private static func name(of request: URLRequest) -> String {
+        "\(request.httpMethod ?? "GET") \(request.url?.path ?? "")"
     }
 }
 

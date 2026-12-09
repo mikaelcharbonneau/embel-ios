@@ -141,6 +141,7 @@ struct GuidedOption: Decodable, Hashable, Identifiable {
         description = try container.decode(String.self, forKey: .description)
         recommended = try container.decode(Bool.self, forKey: .recommended)
         recommendationReason = try container.decodeIfPresent(String.self, forKey: .recommendationReason)
+        // Each stage has its own shape of details; one this app doesn't read is not a failure.
         payload = try? container.decodeIfPresent(Payload.self, forKey: .payload)
     }
 

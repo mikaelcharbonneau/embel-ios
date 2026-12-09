@@ -81,7 +81,9 @@ final class Purchases {
             }
             products = byPlan
             productsFailed = byPlan.isEmpty
+            if byPlan.isEmpty { Log.purchases.error("The App Store returned none of the plans") }
         } catch {
+            Log.purchases.error("The plans could not be read from the App Store: \(Log.summary(of: error), privacy: .public)")
             productsFailed = true
         }
     }
@@ -115,6 +117,7 @@ final class Purchases {
             do {
                 latest = try await record(transaction, jws: result.jwsRepresentation, workspaceId: target)
             } catch {
+                Log.purchases.error("A restored purchase was not recorded: \(Log.summary(of: error), privacy: .public)")
                 firstFailure = firstFailure ?? error
             }
         }
@@ -149,9 +152,20 @@ final class Purchases {
     /// A transaction that arrived by itself (a renewal, an approved Ask to Buy, one left unfinished).
     /// Without a workspace token it can't be placed, so it stays for Restore purchases.
     private func handle(_ result: VerificationResult<Transaction>) async {
-        guard case .verified(let transaction) = result, let token = transaction.appAccountToken else { return }
-        if let billing = try? await record(transaction, jws: result.jwsRepresentation, workspaceId: token.uuidString.lowercased()) {
-            lastRecorded = billing
+        guard case .verified(let transaction) = result else {
+            Log.purchases.error("A transaction failed Apple's verification and was left alone")
+            return
+        }
+        guard let token = transaction.appAccountToken else {
+            Log.purchases.notice("A transaction names no workspace; it waits for Restore purchases")
+            return
+        }
+        do {
+            lastRecorded = try await record(transaction, jws: result.jwsRepresentation, workspaceId: token.uuidString.lowercased())
+        } catch {
+            // `record` keeps what the server hasn't taken in `unrecorded`, so Plans offers Restore
+            // purchases, and StoreKit hands the transaction over again the next time the app opens.
+            Log.purchases.error("A purchase was not recorded yet: \(Log.summary(of: error), privacy: .public)")
         }
     }
 }

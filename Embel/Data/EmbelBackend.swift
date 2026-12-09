@@ -24,9 +24,19 @@ final class EmbelBackend: Sendable {
         )
         self.client = client
         webAPI = EmbelWebAPI(baseURL: configuration.webURL) {
-            // Reading the session refreshes the access token when it is about to expire.
-            let session = try await client.auth.session
-            return (session.accessToken, session.user.id.uuidString.lowercased())
+            do {
+                // Reading the session refreshes the access token when it is about to expire.
+                let session = try await client.auth.session
+                return (session.accessToken, session.user.id.uuidString.lowercased())
+            } catch let error as AuthError {
+                // Supabase removes the stored session only when the server has ended it. A refresh
+                // refused for another reason (too many requests, a server fault) keeps it, so that
+                // is thrown on as it is, like having no network, for the web API to report as no
+                // connection. Only a session that is gone means signed out.
+                guard client.auth.currentSession == nil else { throw error }
+                Log.auth.notice("No session for a request: \(error.errorCode.rawValue, privacy: .public)")
+                throw WebAPIError.signedOut
+            }
         }
     }
 
@@ -34,9 +44,35 @@ final class EmbelBackend: Sendable {
 
     /// The email of the signed-in person, or `nil` when nobody is signed in. Reading the session
     /// refreshes it when it has expired; the session itself is kept in the Keychain by Supabase.
+    ///
+    /// A session that could not be refreshed just now (the app was opened without a connection) is
+    /// still a session: the person stays signed in, and each screen says what it couldn't load.
+    /// Supabase removes the stored session itself when the server says it has ended (signed out
+    /// elsewhere, expired for good, the refresh token already used, the account banned), so a login
+    /// that was revoked or deleted still ends here.
     func currentEmail() async -> String? {
-        guard let session = try? await client.auth.session else { return nil }
-        return session.user.email ?? ""
+        do {
+            return try await client.auth.session.user.email ?? ""
+        } catch {
+            guard let stored = client.auth.currentSession else { return nil }
+            Log.auth.error("The session could not be refreshed on opening: \(Self.summary(of: error), privacy: .public)")
+            return stored.user.email ?? ""
+        }
+    }
+
+    /// An error from Supabase in words safe to log: its code, never its message.
+    private static func summary(of error: any Error) -> String {
+        if let error = error as? AuthError { return "AuthError(\(error.errorCode.rawValue))" }
+        return Log.summary(of: error)
+    }
+
+    /// Forgets the session on this device after Supabase gave one the app must not keep.
+    private func dropSession() async {
+        do {
+            try await client.auth.signOut(scope: .local)
+        } catch {
+            Log.auth.error("The session could not be removed from this device: \(Self.summary(of: error), privacy: .public)")
+        }
     }
 
     func signIn(email: String, password: String) async throws -> String {
@@ -55,7 +91,7 @@ final class EmbelBackend: Sendable {
             guard case .session(let session) = response else { return .confirmationRequired }
             // The same rule as signing in: no session without a confirmed email address.
             guard session.user.emailConfirmedAt != nil else {
-                try? await client.auth.signOut(scope: .local)
+                await dropSession()
                 return .confirmationRequired
             }
             return .signedIn(email: session.user.email ?? email)
@@ -79,7 +115,7 @@ final class EmbelBackend: Sendable {
     func finishEmailLink(_ url: URL) async throws -> String {
         let session = try await client.auth.session(from: url)
         guard session.user.emailConfirmedAt != nil else {
-            try? await client.auth.signOut(scope: .local)
+            await dropSession()
             throw BackendError.emailNotConfirmed
         }
         return session.user.email ?? ""
@@ -96,12 +132,28 @@ final class EmbelBackend: Sendable {
         var request = URLRequest(url: configuration.supabaseURL.appendingPathComponent("auth/v1/settings"))
         request.setValue(configuration.publishableKey, forHTTPHeaderField: "apikey")
         request.timeoutInterval = 5
-        guard
-            let (data, response) = try? await URLSession.shared.data(for: request),
-            (response as? HTTPURLResponse)?.statusCode == 200,
-            let settings = try? JSONDecoder().decode(AuthSettings.self, from: data)
-        else { return [] }
-        return Set(settings.external.filter { $0.value }.keys)
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                Log.auth.error("The sign-in services could not be read: status \((response as? HTTPURLResponse)?.statusCode ?? 0, privacy: .public)")
+                return []
+            }
+            return Self.providers(inSettings: data)
+        } catch {
+            Log.auth.error("The sign-in services could not be read: \(Self.summary(of: error), privacy: .public)")
+            return []
+        }
+    }
+
+    /// The services switched on in Supabase's public Auth settings (`{"external": {"google": true, …}}`).
+    static func providers(inSettings data: Data) -> Set<String> {
+        do {
+            let settings = try JSONDecoder().decode(AuthSettings.self, from: data)
+            return Set(settings.external.filter { $0.value }.keys)
+        } catch {
+            Log.auth.error("The sign-in services could not be read: \(Log.summary(of: error), privacy: .public)")
+            return []
+        }
     }
 
     /// Whether this build may offer Sign in with Apple at all (the capability is in the build).
@@ -114,12 +166,17 @@ final class EmbelBackend: Sendable {
             credentials: OpenIDConnectCredentials(provider: .apple, idToken: idToken, nonce: nonce)
         )
         guard session.user.emailConfirmedAt != nil else {
-            try? await client.auth.signOut(scope: .local)
+            await dropSession()
             throw BackendError.emailNotConfirmed
         }
         // Apple gives the name only the first time, and never inside the token.
         if let fullName, !fullName.isEmpty {
-            _ = try? await client.auth.update(user: UserAttributes(data: ["full_name": .string(fullName)]))
+            do {
+                _ = try await client.auth.update(user: UserAttributes(data: ["full_name": .string(fullName)]))
+            } catch {
+                // The person is signed in all the same; they can set their name in Settings.
+                Log.auth.error("The name Apple gave could not be saved: \(Self.summary(of: error), privacy: .public)")
+            }
         }
         return session.user.email ?? ""
     }
@@ -128,7 +185,7 @@ final class EmbelBackend: Sendable {
     /// forgets the session on this device.
     func deleteAccount(email: String) async throws {
         try await webAPI.deleteAccount(confirmEmail: email)
-        try? await client.auth.signOut(scope: .local)
+        await dropSession()
     }
 
     /// Opens Google's sign-in page in the system's sign-in sheet and finishes the session when it
@@ -143,7 +200,7 @@ final class EmbelBackend: Sendable {
         }
         // The same rule as the web app: no session without a confirmed email address.
         guard session.user.emailConfirmedAt != nil else {
-            try? await client.auth.signOut(scope: .local)
+            await dropSession()
             throw BackendError.emailNotConfirmed
         }
         return session.user.email ?? ""
@@ -151,7 +208,7 @@ final class EmbelBackend: Sendable {
 
     func signOut() async {
         // Signing out on this device must always work, even offline.
-        try? await client.auth.signOut(scope: .local)
+        await dropSession()
     }
 
     /// Tells the caller when the session ends for a reason other than the Sign out button (for
@@ -222,14 +279,21 @@ final class EmbelBackend: Sendable {
         return BrandPage(brands: brands, next: rows.count > limit ? brands.last?.cursor : nil)
     }
 
-    /// Each brand's visible name from its current saved revision. Names are display details only:
-    /// if they cannot be read, the saved titles are shown instead.
     /// The workspace's plan and the credits left this month (`public.get_credit_summary`, the read
     /// the web app uses). `nil` when it cannot be read, so the app shows nothing rather than a guess.
     func creditSummary(for workspace: Workspace) async -> CreditSummary? {
-        try? await client.rpc("get_credit_summary", params: ["p_workspace_id": workspace.id]).execute().value
+        do {
+            return try await client.rpc("get_credit_summary", params: ["p_workspace_id": workspace.id]).execute().value
+        } catch is CancellationError {
+            return nil
+        } catch {
+            Log.data.error("The credits could not be read: \(Log.summary(of: error), privacy: .public)")
+            return nil
+        }
     }
 
+    /// Each brand's visible name from its current saved revision. Names are display details only:
+    /// if they cannot be read, the saved titles are shown instead.
     private func revisionDetails(for rows: [ProjectRow], in workspace: Workspace) async -> [String: RevisionDetail] {
         var details: [String: RevisionDetail] = [:]
         let chunkSize = 25 // Keeps each request address short.
@@ -238,20 +302,24 @@ final class EmbelBackend: Sendable {
             let filter = chunk
                 .map { "and(project_id.eq.\($0.id),revision.eq.\($0.current_revision))" }
                 .joined(separator: ",")
-            let found: [RevisionNameRow]? = try? await client.from("project_revisions")
-                .select("project_id,owner_id,revision,selected_name:context->>selectedName,display_name:context->>displayName,description:context->>description")
-                .eq("owner_id", value: workspace.id)
-                .or(filter)
-                .limit(chunk.count)
-                .execute()
-                .value
-            for row in found ?? [] where row.owner_id.lowercased() == workspace.id.lowercased() {
-                let name = [row.display_name, row.selected_name]
-                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .first { !$0.isEmpty }
-                let idea = row.description?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let found: [RevisionNameRow]
+            do {
+                found = try await client.from("project_revisions")
+                    .select("project_id,owner_id,revision,selected_name:context->>selectedName,display_name:context->>displayName,description:context->>description")
+                    .eq("owner_id", value: workspace.id)
+                    .or(filter)
+                    .limit(chunk.count)
+                    .execute()
+                    .value
+            } catch {
+                if !(error is CancellationError) {
+                    Log.data.error("Brand names could not be read; saved titles are shown: \(Log.summary(of: error), privacy: .public)")
+                }
+                continue
+            }
+            for row in found where row.owner_id.lowercased() == workspace.id.lowercased() {
                 details[row.project_id.lowercased()] = RevisionDetail(
-                    name: name, idea: idea?.isEmpty == false ? idea : nil
+                    displayName: row.display_name, selectedName: row.selected_name, description: row.description
                 )
             }
         }
@@ -339,7 +407,16 @@ private struct RevisionNameRow: Decodable {
 }
 
 /// What a brand's current revision adds to its row: the name people see, and the idea.
-private struct RevisionDetail {
+struct RevisionDetail: Equatable {
     let name: String?
     let idea: String?
+
+    /// The name given with Rename, else the chosen brand name; blank text counts as none.
+    init(displayName: String?, selectedName: String?, description: String?) {
+        name = [displayName, selectedName]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        let idea = description?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.idea = idea?.isEmpty == false ? idea : nil
+    }
 }

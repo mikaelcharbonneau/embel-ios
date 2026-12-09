@@ -50,11 +50,19 @@ actor AppAttestor {
             return [Self.keyHeader: keyId, Self.assertionHeader: assertion.base64EncodedString()]
         } catch let error as DCError where error.code == .invalidKey {
             // The Secure Enclave no longer has the key (for example after restoring a backup).
+            Log.attest.notice("The App Attest key is gone from this device; a new one is attested next time")
             forgetKey(for: userId)
             return nil
         } catch {
+            Log.attest.error("A request could not be signed: \(Self.summary(of: error), privacy: .public)")
             return nil
         }
+    }
+
+    /// An App Attest failure in words safe to log.
+    private static func summary(of error: any Error) -> String {
+        if let error = error as? DCError { return "DCError(\(error.code.rawValue))" }
+        return Log.summary(of: error)
     }
 
     /// Forgets this account's key, so the next signed request attests a new one. Called when the server
@@ -89,10 +97,12 @@ actor AppAttestor {
             defaults.set(keyId, forKey: Self.storageKey(userId))
             return keyId
         } catch WebAPIError.unavailable {
+            Log.attest.notice("App Attest is switched off on the server; requests go unsigned until the app is opened again")
             serverOff = true
             return nil
         } catch {
             // Apple's servers may be unreachable or the device refused; try again on the next request.
+            Log.attest.error("A new key could not be attested: \(Self.summary(of: error), privacy: .public)")
             return nil
         }
     }
