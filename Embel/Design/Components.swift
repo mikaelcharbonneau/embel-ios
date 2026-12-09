@@ -243,6 +243,46 @@ struct EmbelGroupRow: View {
     }
 }
 
+/// A button's label that keeps its size while the button is busy: the words stay in the layout,
+/// unseen, with the spinner over them. Swapping the words for a spinner made a button that hugs its
+/// label shrink, and the controls beside it move.
+struct BusyLabel<Label: View>: View {
+    let busy: Bool
+    var tint: Color?
+    @ViewBuilder var label: Label
+
+    var body: some View {
+        label
+            .opacity(busy ? 0 : 1)
+            .accessibilityHidden(busy)
+            .overlay {
+                if busy { ProgressView().tint(tint) }
+            }
+    }
+}
+
+/// Rows that hold a section's place while it loads: the shape of the real rows, their text drawn as
+/// grey bars. A lone spinner is shorter than the rows that replace it, so everything under it moved
+/// when they arrived.
+struct EmbelLoadingRows: View {
+    /// What VoiceOver says for the whole block ("Loading the plan").
+    let label: String
+    var count = 3
+    var subtitles = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<max(count, 1), id: \.self) { index in
+                if index > 0 { EmbelGroupDivider() }
+                EmbelGroupRow(title: "Loading this row", subtitle: subtitles ? "Loading" : nil, value: "Loading")
+            }
+        }
+        .redacted(reason: .placeholder)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+    }
+}
+
 /// An inline error message (`.form-error`).
 struct EmbelErrorMessage: View {
     let text: String

@@ -207,7 +207,7 @@ struct PlansView: View {
                 Button {
                     Task { await restore() }
                 } label: {
-                    if restoring { ProgressView() } else { Text("Restore purchases") }
+                    BusyLabel(busy: restoring) { Text("Restore purchases") }
                 }
                 .buttonStyle(EmbelButtonStyle(variant: .secondary))
                 .disabled(buying != nil || restoring)

@@ -206,7 +206,7 @@ struct StyleStudioView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { model.build() } label: {
-                        if model.building { ProgressView() } else { Text("Build style").bold() }
+                        BusyLabel(busy: model.building) { Text("Build style").bold() }
                     }
                     .disabled(!model.canBuild || model.building)
                     .accessibilityHint(

@@ -159,35 +159,45 @@ private struct AccountSettingsView: View {
                     Button("Try again") { Task { await load() } }
                         .buttonStyle(EmbelButtonStyle(variant: .secondary))
                         .fixedSize()
-                } else if profile == nil {
-                    ProgressView().accessibilityLabel("Loading your profile")
                 } else {
-                    EmbelField(label: "Name") {
-                        TextField("Your name", text: $values.fullName)
-                            .textContentType(.name)
-                    }
-                    EmbelGroupRow(title: "Email", value: profile?.email ?? account.email)
-                        .padding(.horizontal, -Tokens.Space.s4)
-                    // Outside a Form a menu picker shows only its value, so each one carries its label.
-                    LabeledContent {
-                        Picker("Time zone", selection: $values.timeZone) {
-                            ForEach(AccountProfile.timeZones, id: \.self) { Text($0.replacingOccurrences(of: "_", with: " ")).tag($0) }
+                    // While the profile is read the form is already there, drawn as placeholders and
+                    // switched off, so Sign out and Your data under it stay where they are.
+                    VStack(alignment: .leading, spacing: Tokens.Space.s3) {
+                        EmbelField(label: "Name") {
+                            TextField("Your name", text: $values.fullName)
+                                .textContentType(.name)
                         }
-                        .labelsHidden()
-                        .fixedSize()
-                    } label: {
-                        Text("Time zone").font(.embelBody).foregroundStyle(Tokens.Palette.text)
-                    }
-                    LabeledContent {
-                        Picker("Dates", selection: $values.dateFormat) {
-                            Text("Dec 8, 2026").tag("friendly")
-                            Text("2026-12-08").tag("iso")
+                        EmbelGroupRow(title: "Email", value: profile?.email ?? account.email)
+                            .padding(.horizontal, -Tokens.Space.s4)
+                        // Outside a Form a menu picker shows only its value, so each one carries its label.
+                        LabeledContent {
+                            Picker("Time zone", selection: $values.timeZone) {
+                                ForEach(AccountProfile.timeZones, id: \.self) { Text($0.replacingOccurrences(of: "_", with: " ")).tag($0) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                        } label: {
+                            Text("Time zone").font(.embelBody).foregroundStyle(Tokens.Palette.text)
                         }
-                        .labelsHidden()
-                    } label: {
-                        Text("Dates").font(.embelBody).foregroundStyle(Tokens.Palette.text)
+                        LabeledContent {
+                            Picker("Dates", selection: $values.dateFormat) {
+                                Text("Dec 8, 2026").tag("friendly")
+                                Text("2026-12-08").tag("iso")
+                            }
+                            .labelsHidden()
+                        } label: {
+                            Text("Dates").font(.embelBody).foregroundStyle(Tokens.Palette.text)
+                        }
+                        saveStatus
                     }
-                    saveStatus
+                    .redacted(reason: profile == nil ? .placeholder : [])
+                    .disabled(profile == nil)
+                    .accessibilityHidden(profile == nil)
+                    .overlay {
+                        if profile == nil {
+                            Color.clear.accessibilityElement().accessibilityLabel("Loading your profile")
+                        }
+                    }
                 }
             }
             SettingsSection(title: "Sign out", hint: "Signs you out on this device.") {
@@ -198,7 +208,7 @@ private struct AccountSettingsView: View {
             SettingsSection(title: "Your data", hint: "Download a copy of your brands, files and settings, or delete your account.") {
                 HStack(spacing: Tokens.Space.s2) {
                     Button { Task { await export() } } label: {
-                        if exporting { ProgressView() } else { Text("Download my data") }
+                        BusyLabel(busy: exporting) { Text("Download my data") }
                     }
                     .buttonStyle(EmbelButtonStyle(variant: .secondary))
                     .disabled(exporting)
@@ -345,7 +355,7 @@ private struct UsageSettingsView: View {
                 ProgressView("Loading usage…")
             }
             Button { Task { await load() } } label: {
-                if loading { ProgressView() } else { Label("Refresh", systemImage: "arrow.clockwise") }
+                BusyLabel(busy: loading) { Label("Refresh", systemImage: "arrow.clockwise") }
             }
             .buttonStyle(EmbelButtonStyle(variant: .secondary))
             .disabled(loading)
