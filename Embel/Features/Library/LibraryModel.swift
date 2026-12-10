@@ -1,7 +1,6 @@
 import Foundation
 import ImageIO
 import Observation
-import UIKit
 
 /// The Library: the workspace's files in one of its two views, read a page at a time.
 @MainActor
@@ -88,13 +87,13 @@ final class LibraryModel {
 actor LibraryImages {
     static let shared = LibraryImages()
 
-    private let thumbnails = NSCache<NSString, UIImage>()
+    private let thumbnails = NSCache<NSString, PlatformImage>()
     private var running = 0
     private var waiting: [CheckedContinuation<Void, Never>] = []
     private static let limit = 4
 
     /// A copy of the picture no larger than `side` pixels on its long edge, or `nil` if it cannot be read.
-    func thumbnail(for version: AssetVersion, side: CGFloat, api: EmbelWebAPI) async -> UIImage? {
+    func thumbnail(for version: AssetVersion, side: CGFloat, api: EmbelWebAPI) async -> PlatformImage? {
         let key = "\(version.versionId)-\(Int(side))" as NSString
         if let image = thumbnails.object(forKey: key) { return image }
         await enter()
@@ -119,7 +118,7 @@ actor LibraryImages {
             Log.files.error("A Library picture could not be drawn (version \(version.versionId, privacy: .public))")
             return nil
         }
-        let result = UIImage(cgImage: image)
+        let result = PlatformImage.decoded(image)
         thumbnails.setObject(result, forKey: key)
         return result
     }

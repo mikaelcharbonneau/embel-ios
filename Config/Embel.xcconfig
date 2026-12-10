@@ -1,4 +1,4 @@
-// Build settings shared by every configuration of the Embel iPhone app.
+// Build settings shared by every configuration of the Embel app (iPhone, iPad and Mac).
 //
 // The Supabase address and publishable key are not kept in the repository. Copy
 // Local.example.xcconfig to Local.xcconfig (ignored by git) and fill them in. Without them the app
@@ -17,5 +17,9 @@ EMBEL_WEB_HOST = www.embel.xyz
 // EMBEL_ENTITLEMENTS = Config/FreeTeam.entitlements (an empty value is refused by Xcode 27).
 EMBEL_APPLE_SIGN_IN = YES
 EMBEL_ENTITLEMENTS = Config/Embel.entitlements
+// The Mac app has its own list: the App Sandbox, the network, files the person picks, and Sign in
+// with Apple. Without a paid team, set EMBEL_ENTITLEMENTS[sdk=macosx*] = Config/FreeTeamMac.entitlements
+// in Local.xcconfig as well.
+EMBEL_ENTITLEMENTS[sdk=macosx*] = Config/EmbelMac.entitlements
 
 #include? "Local.xcconfig"

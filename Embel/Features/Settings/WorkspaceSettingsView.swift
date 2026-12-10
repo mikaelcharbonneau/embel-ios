@@ -75,9 +75,7 @@ struct WorkspaceSettingsView: View {
         } message: { item in
             Text(confirmBody(item))
         }
-        .sheet(item: Binding(get: { linkURL.map(ExportedFile.init(url:)) }, set: { if $0 == nil { linkURL = nil } })) { file in
-            ShareSheet(items: [file.url])
-        }
+        .sharing(Binding(get: { linkURL.map(ExportedFile.init(url:)) }, set: { if $0 == nil { linkURL = nil } }))
     }
 
     // MARK: Sections
@@ -248,9 +246,8 @@ struct WorkspaceSettingsView: View {
         Text("Invite by email").font(.embelLabel).foregroundStyle(Tokens.Palette.text).padding(.top, Tokens.Space.s2)
         EmbelField(label: "Email address", error: inviteNote) {
             TextField("name@example.com", text: $inviteEmail)
-                .keyboardType(.emailAddress)
+                .emailEntry()
                 .textContentType(.emailAddress)
-                .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.send)
                 .onSubmit { Task { await invite(workspace) } }

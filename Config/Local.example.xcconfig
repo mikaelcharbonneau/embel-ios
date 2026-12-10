@@ -19,3 +19,4 @@ SUPABASE_PUBLISHABLE_KEY = sb_publishable_your_key
 // Xcode 27 refuses an empty entitlements setting here, so point it at the empty file instead.
 // EMBEL_APPLE_SIGN_IN =
 // EMBEL_ENTITLEMENTS = Config/FreeTeam.entitlements
+// EMBEL_ENTITLEMENTS[sdk=macosx*] = Config/FreeTeamMac.entitlements

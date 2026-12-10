@@ -82,8 +82,21 @@ struct PlansView: View {
         .background(Tokens.Palette.bgCanvas)
         .navigationTitle("Plans")
         .task { await load() }
+        #if os(macOS)
+        // A Mac has no in-app subscriptions sheet: the App Store's own page opens instead, and the
+        // plan is read again when the person comes back to Embel.
+        .onChange(of: managing) {
+            guard managing else { return }
+            managing = false
+            if let url = URL(string: "https://apps.apple.com/account/subscriptions") { openURL(url) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if billing?.store == "apple" { Task { await refresh() } }
+        }
+        #else
         .manageSubscriptionsSheet(isPresented: $managing)
         .onChange(of: managing) { if !managing { Task { await refresh() } } }
+        #endif
         .onChange(of: purchases.lastRecorded?.periodEnd) {
             if let recorded = purchases.lastRecorded { billing = recorded }
         }
@@ -319,7 +332,7 @@ struct PlansView: View {
             Haptics.play(.failure)
         } catch Purchases.PurchaseError.unverified {
             // Apple reported a purchase the app could not verify: whether it was charged is not known here.
-            problem = "Apple’s confirmation of this purchase couldn’t be verified, so your plan wasn’t changed. If you were charged, tap Restore purchases."
+            problem = "Apple’s confirmation of this purchase couldn’t be verified, so your plan wasn’t changed. If you were charged, \(Platform.tap) Restore purchases."
             Haptics.play(.failure)
         } catch {
             problem = "The purchase didn’t go through. Nothing was charged. Try again."

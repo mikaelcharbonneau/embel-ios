@@ -121,11 +121,11 @@ struct EmbelComposer<Above: View>: View {
                     .focused(focused)
                     .padding(.vertical, Tokens.Space.s3)
                     .accessibilityLabel(label)
-                Button {
-                    guard canSend else { return }
-                    Haptics.play(.send)
-                    onSend()
-                } label: {
+                    #if os(macOS)
+                    // On a Mac keyboard Return sends, as in the web app; Option-Return starts a new line.
+                    .onSubmit(send)
+                    #endif
+                Button(action: send) {
                     Image(systemName: "arrow.up")
                         .font(.embelLabel)
                         .frame(width: 36, height: 36)
@@ -146,6 +146,12 @@ struct EmbelComposer<Above: View>: View {
         }
         .background(Tokens.Palette.bgPaper, in: shape)
         .overlay(shape.strokeBorder(Tokens.Palette.borderControl, lineWidth: Tokens.Size.border))
+    }
+
+    private func send() {
+        guard canSend else { return }
+        Haptics.play(.send)
+        onSend()
     }
 }
 
@@ -365,13 +371,17 @@ extension EmbelEmptyState where Action == EmptyView {
 }
 
 /// Leaves the bar's own title out when the page already shows it (iOS 18 and later; earlier
-/// versions keep the title in the bar).
+/// versions keep the title in the bar). A Mac window keeps its title.
 struct HidesBarTitle: ViewModifier {
     func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+        #else
         if #available(iOS 18.0, *) {
             content.toolbar(removing: .title)
         } else {
             content
         }
+        #endif
     }
 }

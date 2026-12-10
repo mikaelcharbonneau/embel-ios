@@ -58,10 +58,24 @@ struct AssetDetailView: View {
     @ViewBuilder private var share: some View {
         if let error { EmbelErrorMessage(text: error) }
         if let file {
+            #if os(macOS)
+            // A Mac saves a file where the person chooses; sending it is the system's Share menu.
+            HStack(spacing: Tokens.Space.s2) {
+                Button { MacShare.save(file) } label: {
+                    Label("Save…", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(EmbelButtonStyle())
+                ShareLink(item: file) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(EmbelButtonStyle(variant: .secondary))
+            }
+            #else
             ShareLink(item: file) {
                 Label("Save or share", systemImage: "square.and.arrow.up")
             }
             .buttonStyle(EmbelButtonStyle())
+            #endif
         } else if let version, version.canRead {
             Button {
                 Task { await prepare(version) }
@@ -117,7 +131,7 @@ struct AssetDetailView: View {
         } catch let failure as WebAPIError {
             error = failure.message
         } catch {
-            self.error = "The file couldn’t be saved on this iPhone. Free some space and try again."
+            self.error = "The file couldn’t be saved on this \(Platform.deviceName). Free some space and try again."
         }
     }
 }

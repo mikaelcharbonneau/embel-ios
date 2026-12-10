@@ -186,6 +186,7 @@ struct ProjectCardMenu: View {
                 .frame(width: Tokens.Size.control, height: Tokens.Size.control)
                 .contentShape(Rectangle())
         }
+        .plainMenu()
         .accessibilityLabel("Project options for \(name)")
     }
 }
@@ -274,7 +275,7 @@ struct RenameProjectSheet: View {
                     EmbelField(label: "Project name", error: fieldError) {
                         TextField("Project name", text: $value)
                             .focused($focused)
-                            .textInputAutocapitalization(.words)
+                            .nameEntry()
                             .autocorrectionDisabled()
                             .submitLabel(.done)
                             .onSubmit(submit)
@@ -301,7 +302,7 @@ struct RenameProjectSheet: View {
             }
             .background(Tokens.Palette.bgCanvas)
             .navigationTitle("Rename project")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBarTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(saving)
@@ -310,6 +311,7 @@ struct RenameProjectSheet: View {
         }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(saving)
+        .macSheet(width: 460, height: 280)
         .onAppear { focused = true }
     }
 

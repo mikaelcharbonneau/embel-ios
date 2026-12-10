@@ -1,6 +1,5 @@
 import Foundation
 import Observation
-import UIKit
 
 /// A picture on the moodboard, as the screen holds it: where it is, its note, how to show it, and
 /// what is needed to send it again if adding it failed.
@@ -219,7 +218,7 @@ final class StyleStudioModel {
     }
 
     func addLibrary(versionId: String, label: String, data: Data) {
-        let size = UIImage(data: data)?.size ?? CGSize(width: 1, height: 1)
+        let size = Pictures.size(of: data) ?? CGSize(width: 1, height: 1)
         add(
             key: "library:\(versionId.lowercased())", label: label,
             aspect: size.height / max(1, size.width), preview: .local(data),
