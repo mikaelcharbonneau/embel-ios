@@ -186,6 +186,7 @@ struct ProjectCardMenu: View {
                 .frame(width: Tokens.Size.control, height: Tokens.Size.control)
                 .contentShape(Rectangle())
         }
+        .plainMenu()
         .accessibilityLabel("Project options for \(name)")
     }
 }

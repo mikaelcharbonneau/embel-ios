@@ -99,6 +99,12 @@ enum Tokens {
     enum Size {
         /// `--button-height` and `--target-min`: nothing tappable is smaller.
         static let control: CGFloat = 44
+        /// A sidebar row. A finger gets 44 points; a Mac's pointer keeps the web's 40.
+        #if os(macOS)
+        static let row: CGFloat = 40
+        #else
+        static let row: CGFloat = 44
+        #endif
         /// `--field-max`: forms stay this narrow on wide screens, such as iPhone Duo's inner display.
         static let fieldMax: CGFloat = 480
         static let border: CGFloat = 1
@@ -109,7 +115,20 @@ enum Tokens {
 /// Text roles (`--text-*`). Each maps to the nearest system text style, so text follows the
 /// person's Dynamic Type setting. The web app's typefaces (Geist, and Instrument Sans for large
 /// titles) are not bundled yet; the system font stands in.
+///
+/// A Mac's text styles are a size or two smaller than an iPhone's (its body text is 13 points), which
+/// would make Embel's text smaller on a Mac than the website in a browser on the same Mac. A point on a
+/// Mac is a CSS pixel at 100%, so the Mac uses the web app's own sizes.
 extension Font {
+    #if os(macOS)
+    static let embelTitleLarge = Font.system(size: 24, weight: .medium)
+    static let embelTitleMedium = Font.system(size: 20, weight: .medium)
+    static let embelTitleSmall = Font.system(size: 16, weight: .medium)
+    static let embelBody = Font.system(size: 16)
+    static let embelLabel = Font.system(size: 14, weight: .medium)
+    static let embelSmall = Font.system(size: 13)
+    static let embelCaption = Font.system(size: 12)
+    #else
     /// 24 / medium on the web.
     static let embelTitleLarge = Font.title2.weight(.medium)
     /// 20 / medium.
@@ -124,6 +143,7 @@ extension Font {
     static let embelSmall = Font.footnote
     /// 12 / regular.
     static let embelCaption = Font.caption
+    #endif
 }
 
 extension Color {

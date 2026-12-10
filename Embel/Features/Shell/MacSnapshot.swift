@@ -5,7 +5,8 @@ import AppKit
 /// permission needed, because the app draws its own window.
 ///
 /// `-EmbelDebugSnapshot <name>` waits for the window to settle, draws it into
-/// `<the app's container>/Data/tmp/EmbelSnapshots/<name>.png` and quits. Optional:
+/// `<the app's container>/Data/tmp/EmbelSnapshots/<name>.png` (and an open sheet into
+/// `<name>-sheet.png`) and quits. Optional:
 /// `-EmbelDebugSnapshotWidth 960 -EmbelDebugSnapshotHeight 700` resize the window first, and
 /// `-EmbelDebugSnapshotDelay 4` waits that many seconds (3 by default). Combine with
 /// `-EmbelDebugSample YES -EmbelDebugScreen <screen>`.
@@ -27,6 +28,8 @@ enum MacSnapshot {
                 try await Task.sleep(for: .seconds(1))
             }
             save(window, named: name)
+            // A sheet is a window of its own, drawn over this one.
+            if let sheet = window.attachedSheet { save(sheet, named: "\(name)-sheet") }
             NSApp.terminate(nil)
         } catch {
             // Cancelled: the window went away first.

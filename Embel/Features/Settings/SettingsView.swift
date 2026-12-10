@@ -40,6 +40,8 @@ struct SettingsView: View {
                     ForEach(Category.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                // A Mac would write "Settings" beside it.
+                .labelsHidden()
                 switch shell.settingsCategory {
                 case .account: AccountSettingsView(account: account)
                 case .workspace: WorkspaceSettingsView(account: account, shell: shell)

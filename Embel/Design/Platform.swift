@@ -316,6 +316,16 @@ extension View {
         #endif
     }
 
+    /// A menu whose label is the whole button (an icon or a row). On Mac, without the frame and arrow a
+    /// Mac draws around a menu's label; elsewhere unchanged.
+    func plainMenu() -> some View {
+        #if os(macOS)
+        return self.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        #else
+        return self
+        #endif
+    }
+
     /// A screen that takes over: the whole screen on iPhone and iPad, a sheet on Mac.
     func cover<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
         #if os(macOS)

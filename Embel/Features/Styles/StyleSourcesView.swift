@@ -26,6 +26,8 @@ struct StyleSourcesView: View {
                 ForEach(StyleSourceTab.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+            // A Mac would write "Source" beside it.
+            .labelsHidden()
             .padding(Tokens.Space.s4)
             switch tab {
             case .stock: StockSourceView(model: model)
@@ -198,7 +200,9 @@ private struct StockSourceView: View {
                 .font(.embelTitleSmall)
                 .foregroundStyle(Tokens.Palette.text)
                 .frame(width: Tokens.Size.control, height: Tokens.Size.control)
+                .contentShape(Rectangle())
         }
+        .plainMenu()
         .accessibilityLabel(filtered ? "Filters, on" : "Filters")
     }
 

@@ -141,7 +141,7 @@ struct PadSidebar: View {
                     .foregroundStyle(Tokens.Palette.textMuted)
             }
             .padding(.horizontal, Tokens.Space.s3)
-            .frame(minHeight: Tokens.Size.control)
+            .frame(minHeight: Tokens.Size.row)
             .contentShape(controlShape)
         }
         .buttonStyle(.plain)
@@ -189,7 +189,7 @@ struct PadSidebar: View {
             }
             .foregroundStyle(Tokens.Palette.text)
             .padding(.horizontal, Tokens.Space.s3)
-            .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.row, alignment: .leading)
             .background(selected ? Tokens.Palette.bgSelected : .clear, in: controlShape)
             .contentShape(controlShape)
         }
@@ -216,7 +216,7 @@ struct PadSidebar: View {
                         .foregroundStyle(Tokens.Palette.text)
                         .lineLimit(1)
                         .padding(.horizontal, Tokens.Space.s3)
-                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.row, alignment: .leading)
                         .background(current ? Tokens.Palette.bgSelected : .clear, in: controlShape)
                         .contentShape(controlShape)
                 }
@@ -253,14 +253,11 @@ struct PadSidebar: View {
                 }
             }
             .padding(.horizontal, collapsed ? 0 : Tokens.Space.s3)
-            .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: collapsed ? .center : .leading)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.row, alignment: collapsed ? .center : .leading)
             .contentShape(controlShape)
         }
         .buttonStyle(.plain)
-        #if os(macOS)
-        // The row is the whole button; the Mac's own arrow beside it would be a second one.
-        .menuIndicator(.hidden)
-        #endif
+        .plainMenu()
         .accessibilityLabel("Account: \(account.email)")
         .cover(isPresented: $deletingAccount) { DeleteAccountView(account: account) }
     }

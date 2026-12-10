@@ -36,7 +36,7 @@ struct ForgotPasswordView: View {
                 } else {
                     VStack(alignment: .leading, spacing: Tokens.Space.s5) {
                         EmbelField(label: "Email", error: emailError) {
-                            TextField("", text: $email, prompt: Text("you@example.com"))
+                            TextField("", text: $email, prompt: Text(verbatim: "you@example.com"))
                                 .textContentType(.username)
                                 .emailEntry()
                                 .autocorrectionDisabled()
