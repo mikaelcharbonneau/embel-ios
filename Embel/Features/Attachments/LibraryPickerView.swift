@@ -62,7 +62,7 @@ struct LibraryPickerView: View {
             }
             .interactiveDismissDisabled(adding)
         }
-        .macSheet("Add from your Library", width: 640, height: 560)
+        .macSheet(width: 640, height: 560)
         .task { await model.show(.everythingMade, using: api) }
     }
 

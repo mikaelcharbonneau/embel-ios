@@ -46,7 +46,7 @@ struct StyleStudioView: View {
                                 }
                             }
                     }
-                    .macSheet("Add images", width: 560, height: 600)
+                    .macSheet(width: 560, height: 600)
                     .presentationDetents([.medium, .large])
                     // Opaque, so the board's dark Add images button does not show through the
                     // sheet's glass as a smudge behind the source tabs.

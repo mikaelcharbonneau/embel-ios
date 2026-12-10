@@ -336,25 +336,12 @@ extension View {
     }
 
     /// On Mac a sheet is as large as its content asks, and a scrolling page asks for almost
-    /// nothing, so each sheet says its size; it also shows no title of its own, so the title is
-    /// drawn at its top. On iPhone and iPad the system sizes and titles the sheet.
-    func macSheet(_ title: String? = nil, width: CGFloat = 520, height: CGFloat = 420) -> some View {
+    /// nothing, so each sheet says its size. Its title is the navigation title, which a Mac shows in
+    /// the sheet's bar. On iPhone and iPad the system sizes the sheet.
+    func macSheet(width: CGFloat = 520, height: CGFloat = 420) -> some View {
         #if os(macOS)
-        return safeAreaInset(edge: .top, spacing: 0) {
-            if let title {
-                Text(title)
-                    .font(.embelTitleMedium)
-                    .foregroundStyle(Tokens.Palette.text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Tokens.Space.s6)
-                    .padding(.top, Tokens.Space.s5)
-                    .padding(.bottom, Tokens.Space.s2)
-                    .background(Tokens.Palette.bgCanvas)
-                    .accessibilityAddTraits(.isHeader)
-            }
-        }
-        .frame(minWidth: width, idealWidth: width, minHeight: height, idealHeight: height)
-        .background(Tokens.Palette.bgCanvas)
+        return frame(minWidth: width, idealWidth: width, minHeight: height, idealHeight: height)
+            .background(Tokens.Palette.bgCanvas)
         #else
         return self
         #endif

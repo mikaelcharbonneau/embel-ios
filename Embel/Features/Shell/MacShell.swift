@@ -59,7 +59,7 @@ struct MacShell: View {
                         }
                     }
             }
-            .macSheet("Plans", width: 860, height: 640)
+            .macSheet(width: 860, height: 640)
         }
         #if DEBUG
         // Debug builds only: `-EmbelDebugScreen panel` opens a brand with its panel showing.

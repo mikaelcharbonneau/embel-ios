@@ -311,7 +311,7 @@ struct RenameProjectSheet: View {
         }
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled(saving)
-        .macSheet("Rename project", width: 460, height: 280)
+        .macSheet(width: 460, height: 280)
         .onAppear { focused = true }
     }
 
