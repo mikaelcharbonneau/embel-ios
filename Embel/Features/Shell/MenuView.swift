@@ -1,3 +1,4 @@
+#if os(iOS)
 import SwiftUI
 
 /// The Menu: a full page, not a drawer. The workspace and its credits, recent projects, and the
@@ -155,3 +156,4 @@ struct MenuView: View {
         }
     }
 }
+#endif

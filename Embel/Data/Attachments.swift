@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import UIKit
 
 /// A picture from the Library waiting in a prompt or reply box. Sending uploads it as an ordinary
 /// attached file, the same upload the web app uses for a file from the device, so the server's
@@ -50,11 +49,10 @@ extension AttachedPicture {
         var mime = mimeType
         let accepted = ["image/png", "image/jpeg"].contains(mime)
         if !accepted || bytes.count > AttachmentLimits.maxFileBytes {
-            guard let image = UIImage(data: data) else { throw AttachmentError.doesNotFit }
-            if !accepted, let png = image.pngData(), png.count <= AttachmentLimits.maxFileBytes {
+            if !accepted, let png = Pictures.png(from: data), png.count <= AttachmentLimits.maxFileBytes {
                 bytes = png
                 mime = "image/png"
-            } else if let jpeg = onWhite(image).jpegData(compressionQuality: 0.9),
+            } else if let jpeg = Pictures.jpegOnWhite(from: data, quality: 0.9)?.data,
                       jpeg.count <= AttachmentLimits.maxFileBytes {
                 bytes = jpeg
                 mime = "image/jpeg"
@@ -88,16 +86,5 @@ extension AttachedPicture {
         var number = 2
         while taken.contains("\(base) \(number)\(ext)") { number += 1 }
         return "\(base) \(number)\(ext)"
-    }
-
-    private static func onWhite(_ image: UIImage) -> UIImage {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = image.scale
-        format.opaque = true
-        return UIGraphicsImageRenderer(size: image.size, format: format).image { context in
-            UIColor.white.setFill()
-            context.fill(CGRect(origin: .zero, size: image.size))
-            image.draw(at: .zero)
-        }
     }
 }

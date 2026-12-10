@@ -1,6 +1,7 @@
-# Embel for iPhone
+# Embel for iPhone, iPad and Mac
 
-A native SwiftUI app for iPhone, including iPhone Duo. The web app and the backend live in
+A native SwiftUI app for iPhone (including iPhone Duo), iPad and Mac: one app and one set of screens,
+so a feature added here reaches all three. The web app and the backend live in
 [mikaelcharbonneau/embel](https://github.com/mikaelcharbonneau/embel); this app uses the same Supabase
 backend, and nothing in the backend was changed for it.
 
@@ -34,6 +35,8 @@ backend, and nothing in the backend was changed for it.
   route and checked against the file's recorded hash before they are shown or shared.
 - **Sign out** from the Menu.
 - **iPad**: the same app with a sidebar instead of tabs, in landscape, portrait and narrow windows (see "iPad" below).
+- **Mac**: the same app as a native Mac app, with the iPad's sidebar in a window, a menu bar and
+  keyboard shortcuts (see "Mac" below).
 
 Not here yet: logo previews and progress in the Projects list, liking, saving and choosing files in
 Library and a file's earlier versions, Plans, Settings, stopping Embel while it works, changing an earlier answer, retrying a failed step, the Name step and
@@ -168,6 +171,38 @@ Embel/
   are supported on iPad. In Debug builds on iPad, `-EmbelDebugScreen menu` opens the drawer and
   `-EmbelDebugScreen panel` opens a brand with its panel showing.
 
+- **Mac.** The same target builds a native Mac app (not Catalyst, not "Designed for iPad"): choose
+  **My Mac** as the destination and press Run, or from Terminal
+  `xcodebuild -project Embel.xcodeproj -scheme Embel -destination 'platform=macOS' build`. It needs
+  macOS 15 or later. `AppShell` shows `MacShell`: the iPad's sidebar (`PadSidebar`, always full) as the
+  window's sidebar column and one section beside it, with that section's title, search field and
+  buttons in the window's toolbar. What differs from iPad:
+  - **One window** (`Window` in `EmbelApp`), 900 by 600 points at least. The window's own button shows
+    and hides the sidebar; there is no icon rail.
+  - **Menu bar** (`EmbelCommands`): File, New Brand (⌘N); Embel, Settings… (⌘,); View, Home, Projects,
+    Library, Styles (⌘1 to ⌘4) and Reload (⌘R), which stands in for pulling a list down.
+  - **Return sends** a message or reply (Option-Return starts a new line).
+  - **Create a custom style** takes the Styles page's place in the window instead of covering the
+    screen. Other screens that cover the screen on iPhone (Delete account, Plans) are sheets.
+  - **Library**: the chosen file is shown beside the list, with Save… (a Save panel) and Share.
+    "Download my data" opens a Save panel; an invite link opens the Share menu.
+  - **Manage subscription** opens the App Store's subscriptions page. Plans are the same In-App
+    Purchases as on iPhone: the Mac app has the same bundle identifier, so in App Store Connect it is
+    a macOS platform added to the same app, and a plan bought on one device is known on the others.
+  - **No haptics**, and drawers do not follow a finger: they open and close with their buttons.
+  - **App Attest does not exist for Mac apps** (`DCAppAttestService.isSupported` is false), so the
+    Mac app's requests go unsigned. If the server's `EMBEL_APP_ATTEST` is ever set to `enforce`, it
+    must keep letting the Mac app through another way, or the Mac app can't start AI work.
+  - **Permissions** are in `Config/EmbelMac.entitlements`: the App Sandbox (required by the Mac App
+    Store), outgoing network, files the person picks in an Open or Save panel, and Sign in with Apple.
+    Signing with a paid team needs the Mac registered in the team (Xcode offers to do it). To run
+    without a team, add `EMBEL_ENTITLEMENTS[sdk=macosx*] = Config/FreeTeamMac.entitlements` and
+    `EMBEL_APPLE_SIGN_IN =` to `Local.xcconfig`.
+
+  Code that only one platform can compile goes through `Design/Platform.swift` (pictures, the
+  clipboard, sharing, bar placements, covers, keyboard hints), so the screens themselves have no
+  `#if`. The tabs and the Menu page are compiled for iOS only; `PadShell` too.
+
 ## Tests, and what happens when something fails
 
 - **Run the tests** with Product, Test (Command-U) on the **Embel** scheme, or from Terminal
@@ -177,6 +212,8 @@ Embel/
   xcodebuild test -project Embel.xcodeproj -scheme Embel \
     -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
   ```
+
+  The same tests run on the Mac app with `-destination 'platform=macOS'`.
 
   They are in `EmbelTests/`, written with Swift Testing. They need no account, no network and no
   `Local.xcconfig`: the web app is played by `Support/StubServer.swift`, which hands the app's own
@@ -234,4 +271,4 @@ it (`POST /api/app/attest/challenge`, then `/api/app/attest/keys`). Each request
   switching it on.
 - **Email confirmation.** An account whose email address is not confirmed cannot sign in; the app
   says so.
-- The app has no automated tests or CI yet.
+- The build check in `ci/build.yml` is not switched on yet (see "Before submitting to the App Store").

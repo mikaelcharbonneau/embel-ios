@@ -230,7 +230,7 @@ private struct StockSourceView: View {
                 .font(.embelSmall)
                 .foregroundStyle(Tokens.Palette.textMuted)
         } else {
-            Text("Tap an image to add it to the board.")
+            Text("\(Platform.tapCapitalized) an image to add it to the board.")
                 .font(.embelSmall)
                 .foregroundStyle(Tokens.Palette.textMuted)
             let onBoard = model.keysOnBoard
@@ -521,8 +521,7 @@ private struct UploadSourceView: View {
     /// A PNG, JPEG or WebP within the limit is sent as it is; anything else is redrawn as JPEG, at
     /// most 2048 points on its long side (the size the board keeps).
     private static func prepare(_ data: Data, type: UTType?, name: String) -> Upload? {
-        guard let image = UIImage(data: data) else { return nil }
-        let size = image.size
+        guard let size = Pictures.size(of: data) else { return nil }
         let key = "upload:\(UUID().uuidString.lowercased())"
         let mimeType: String? = switch type {
         case .some(let type) where type.conforms(to: .png): "image/png"
@@ -533,19 +532,10 @@ private struct UploadSourceView: View {
         if let mimeType, data.count <= StyleLimits.uploadMaxBytes {
             return Upload(key: key, data: data, mimeType: mimeType, name: name, size: size)
         }
-        let longest = max(size.width, size.height)
-        let scale = min(1, 2048 / max(1, longest))
-        let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = true
-        let redrawn = UIGraphicsImageRenderer(size: target, format: format).image { context in
-            UIColor.white.setFill()
-            context.fill(CGRect(origin: .zero, size: target))
-            image.draw(in: CGRect(origin: .zero, size: target))
-        }
-        guard let jpeg = redrawn.jpegData(compressionQuality: 0.88), jpeg.count <= StyleLimits.uploadMaxBytes else { return nil }
-        return Upload(key: key, data: jpeg, mimeType: "image/jpeg", name: name, size: target)
+        guard let redrawn = Pictures.jpegOnWhite(from: data, longestSide: 2048, quality: 0.88),
+              redrawn.data.count <= StyleLimits.uploadMaxBytes
+        else { return nil }
+        return Upload(key: key, data: redrawn.data, mimeType: "image/jpeg", name: name, size: redrawn.size)
     }
 }
 

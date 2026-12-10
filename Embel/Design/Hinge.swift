@@ -24,6 +24,7 @@ private struct HingeWatch: ViewModifier {
     let report: @MainActor (Bool) -> Void
 
     func body(content: Content) -> some View {
+        #if os(iOS)
         if #available(iOS 27.1, *) {
             content.onHingeChange { _, context in
                 let hinged = context.hinge != nil
@@ -33,5 +34,9 @@ private struct HingeWatch: ViewModifier {
         } else {
             content
         }
+        #else
+        // Only an iPhone can have a hinge.
+        content
+        #endif
     }
 }

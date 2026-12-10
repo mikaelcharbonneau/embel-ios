@@ -32,20 +32,21 @@ struct StyleStudioView: View {
             content
                 .background(Tokens.Palette.bgCanvas)
                 .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
+                .inlineBarTitle()
                 .toolbar { toolbar }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .sheet(isPresented: $sourcesOpen) {
                     NavigationStack {
                         StyleSourcesView(model: model, tab: $sourceTab)
                             .navigationTitle("Add images")
-                            .navigationBarTitleDisplayMode(.inline)
+                            .inlineBarTitle()
                             .toolbar {
                                 ToolbarItem(placement: .confirmationAction) {
                                     Button("Done") { sourcesOpen = false }
                                 }
                             }
                     }
+                    .macSheet("Add images", width: 560, height: 600)
                     .presentationDetents([.medium, .large])
                     // Opaque, so the board's dark Add images button does not show through the
                     // sheet's glass as a smudge behind the source tabs.
@@ -189,7 +190,7 @@ struct StyleStudioView: View {
     // MARK: Bar
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
+        ToolbarItem(placement: .barClose) {
             if closing {
                 ProgressView()
             } else {
@@ -200,11 +201,11 @@ struct StyleStudioView: View {
             switch model.step {
             case .board:
                 if !sideBySide {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .barTrailing) {
                         Button { sourcesOpen = true } label: { Label("Add images", systemImage: "photo.badge.plus") }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .barTrailing) {
                     Button { model.build() } label: {
                         BusyLabel(busy: model.building) { Text("Build style").bold() }
                     }
@@ -217,16 +218,16 @@ struct StyleStudioView: View {
                 }
             case .rules, .preview:
                 if !sideBySide {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .barLeading) {
                         Button { model.step = .board } label: { Label("Moodboard", systemImage: "square.grid.2x2") }
                     }
                 }
                 if model.step == .rules {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .barTrailing) {
                         Button("Preview") { model.step = .preview }
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .barTrailing) {
                     Button { save() } label: { Text("Save style").bold() }
                         .disabled(closing)
                 }

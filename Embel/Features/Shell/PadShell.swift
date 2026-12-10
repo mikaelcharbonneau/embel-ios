@@ -1,8 +1,8 @@
 import Observation
 import SwiftUI
 
-/// What the iPad sidebar and the screens beside it share. Screens read it from the environment as
-/// an optional: it is there on iPad at every window size, never on iPhone.
+/// What the sidebar and the screens beside it share, on iPad and on Mac. Screens read it from the
+/// environment as an optional: it is there on iPad at every window size and on Mac, never on iPhone.
 @MainActor
 @Observable
 final class PadChrome {
@@ -47,6 +47,7 @@ final class PadChrome {
     }
 }
 
+#if os(iOS)
 /// The signed-in app on iPad: a full-height sidebar on the left and the chosen section beside it,
 /// as in the web app. The sidebar follows the window's width as the web app's does: full beside the
 /// section when wide, an icon rail in portrait, and a drawer behind a Menu button when the window
@@ -119,7 +120,7 @@ struct PadShell: View {
                     }
             }
         }
-                // On iPad, Settings is a section of the sidebar.
+        // On iPad, Settings is a section of the sidebar.
         .onChange(of: shell.settingsOpen, initial: true) {
             guard shell.settingsOpen else { return }
             shell.settingsOpen = false
@@ -170,7 +171,9 @@ struct PadShell: View {
     }
 }
 
-/// A brand on iPad. In a wide window the conversation is on the left and the panel on the right,
+#endif
+
+/// A brand on iPad and Mac. In a wide window the conversation is on the left and the panel on the right,
 /// with a 1-point line between them. In a narrower one the conversation has the whole width and the
 /// panel opens over its right side from a button in the bar.
 struct PadBrandPanes<Chat: View, Panel: View>: View {

@@ -1,6 +1,6 @@
 # To switch this on, move it to .github/workflows/build.yml (this session could not add workflow files).
-# Builds the app for the iPhone simulator on every pull request and on main, so a change that does
-# not compile is caught before it is merged. It needs no secrets: without Config/Local.xcconfig the
+# Builds the app for the iPhone simulator and for Mac on every pull request and on main, so a change
+# that does not compile on one of them is caught before it is merged. It needs no secrets: without Config/Local.xcconfig the
 # app builds and says on screen that it is not connected.
 name: Build
 
@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   build:
-    name: Build for the iPhone simulator
+    name: Build for the iPhone simulator and for Mac
     # GitHub's Xcode 27 image (macOS 27, Apple silicon). iPhone Duo's APIs need the iOS 27.1 SDK.
     runs-on: xcode-27
     timeout-minutes: 30
@@ -47,6 +47,13 @@ jobs:
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
           xcodebuild test -project Embel.xcodeproj -scheme Embel \
             -destination "platform=iOS Simulator,id=$DEVICE" CODE_SIGNING_ALLOWED=NO | tail -n 200
+      - name: Build and test for Mac
+        run: |
+          set -o pipefail
+          # The same app and the same tests, built as a native Mac app.
+          xcodebuild test -project Embel.xcodeproj -scheme Embel \
+            -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO | tail -n 200
       - name: Check the privacy manifest and Info.plist
         run: |
-          plutil -lint Embel/PrivacyInfo.xcprivacy Config/Info.plist Config/Embel.entitlements
+          plutil -lint Embel/PrivacyInfo.xcprivacy Config/Info.plist Config/Embel.entitlements \
+            Config/EmbelMac.entitlements Config/FreeTeamMac.entitlements

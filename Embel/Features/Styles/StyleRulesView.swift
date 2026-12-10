@@ -50,7 +50,7 @@ struct StyleRulesView: View {
                         .font(.embelTitleLarge)
                         .foregroundStyle(Tokens.Palette.text)
                         .accessibilityAddTraits(.isHeader)
-                    Text("MUST makes the style, SHOULD is typical, NEVER breaks it. Tap a label to change it.")
+                    Text("MUST makes the style, SHOULD is typical, NEVER breaks it. \(Platform.tapCapitalized) a label to change it.")
                         .font(.embelSmall)
                         .foregroundStyle(Tokens.Palette.textMuted)
                 }

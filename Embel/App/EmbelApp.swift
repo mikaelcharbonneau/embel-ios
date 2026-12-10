@@ -5,18 +5,36 @@ struct EmbelApp: App {
     @State private var model = AppModel()
 
     var body: some Scene {
+        #if os(macOS)
+        // One window: a second one would be a second copy of the same account's lists. Closing it
+        // leaves Embel running, and the Dock icon or the Window menu brings it back.
+        Window("Embel", id: "main") {
+            content
+                .frame(minWidth: 900, minHeight: 600)
+        }
+        .defaultSize(width: 1200, height: 800)
+        .windowResizability(.contentMinSize)
+        .commands { EmbelCommands(app: model) }
+        #else
         WindowGroup {
-            if Self.hostingTests {
-                // The unit tests run inside the app. It stays blank meanwhile, so a test run never
-                // signs in, reads the backend or listens for purchases.
-                Color.clear
-            } else {
-                RootView()
-                    .environment(model)
-                    .tint(Tokens.Palette.accent)
-                    // The web app is light only; follow it until a dark palette exists.
-                    .preferredColorScheme(.light)
-            }
+            content
+        }
+        #endif
+    }
+
+    @ViewBuilder private var content: some View {
+        if Self.hostingTests {
+            // The unit tests run inside the app. It stays blank meanwhile, so a test run never
+            // signs in, reads the backend or listens for purchases.
+            Color.clear
+        } else {
+            RootView()
+                .environment(model)
+                .tint(Tokens.Palette.accent)
+                // The web app is light only; follow it until a dark palette exists.
+                .preferredColorScheme(.light)
+                // Embel draws its own field borders (a Mac would add a second one).
+                .embelFieldStyle()
         }
     }
 

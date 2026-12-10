@@ -51,19 +51,23 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        #if os(iOS)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
                 Button("Done") { Self.hideKeyboard() }
             }
         }
+        #endif
         .background(Tokens.Palette.bgCanvas)
         .navigationTitle("Settings")
     }
 
+    #if os(iOS)
     private static func hideKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
+    #endif
 }
 
 // MARK: Shared parts
@@ -226,8 +230,8 @@ private struct AccountSettingsView: View {
             guard let profile, now != profile.values else { return }
             scheduleSave()
         }
-        .sheet(item: $exported) { file in ShareSheet(items: [file.url]) }
-        .fullScreenCover(isPresented: $deletingAccount) { DeleteAccountView(account: account) }
+        .sharing($exported)
+        .cover(isPresented: $deletingAccount) { DeleteAccountView(account: account) }
     }
 
     @ViewBuilder private var saveStatus: some View {
@@ -301,22 +305,6 @@ private struct AccountSettingsView: View {
             exportProblem = "Your data couldn’t be prepared. Check your connection and try again."
         }
     }
-}
-
-struct ExportedFile: Identifiable {
-    let url: URL
-    var id: URL { url }
-}
-
-/// The system share sheet, to save a file to Files or send it.
-struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 // MARK: Usage

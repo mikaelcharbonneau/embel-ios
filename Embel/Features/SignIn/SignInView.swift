@@ -34,7 +34,7 @@ struct SignInView: View {
     var body: some View {
         NavigationStack {
             page
-                .toolbar(.hidden, for: .navigationBar)
+                .barHidden()
                 // Signing in or creating the account was refused; the form says why.
                 .onChange(of: formError) { _, message in
                     if message != nil { Haptics.play(.failure) }
@@ -132,8 +132,7 @@ struct SignInView: View {
                     EmbelField(label: "Email", error: emailError) {
                         TextField("", text: $email, prompt: Text("you@example.com"))
                             .textContentType(.username)
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
+                            .emailEntry()
                             .autocorrectionDisabled()
                             .submitLabel(.next)
                             .focused($focus, equals: .email)
@@ -291,7 +290,7 @@ struct SignInView: View {
         Group {
             if passwordShown {
                 TextField("", text: text)
-                    .textInputAutocapitalization(.never)
+                    .plainEntry()
                     .autocorrectionDisabled()
             } else {
                 SecureField("", text: text)
