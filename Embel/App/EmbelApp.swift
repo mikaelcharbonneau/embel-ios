@@ -35,6 +35,10 @@ struct EmbelApp: App {
                 .preferredColorScheme(.light)
                 // Embel draws its own field borders (a Mac would add a second one).
                 .embelFieldStyle()
+                #if DEBUG && os(macOS)
+                // Debug builds only: `-EmbelDebugSnapshot <name>` saves a picture of the window.
+                .task { await MacSnapshot.takeIfAsked() }
+                #endif
         }
     }
 

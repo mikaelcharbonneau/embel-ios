@@ -190,9 +190,16 @@ Embel/
     Purchases as on iPhone: the Mac app has the same bundle identifier, so in App Store Connect it is
     a macOS platform added to the same app, and a plan bought on one device is known on the others.
   - **No haptics**, and drawers do not follow a finger: they open and close with their buttons.
-  - **App Attest does not exist for Mac apps** (`DCAppAttestService.isSupported` is false), so the
-    Mac app's requests go unsigned. If the server's `EMBEL_APP_ATTEST` is ever set to `enforce`, it
-    must keep letting the Mac app through another way, or the Mac app can't start AI work.
+  - **App Attest** works on macOS 27: there the Mac app makes its key and signs its requests as an
+    iPhone does (seen on a Mac with macOS 27.3), although Apple's documentation for earlier versions
+    says Macs don't have it. On macOS 15 and 26 the Mac app's requests go unsigned. Before the
+    server's `EMBEL_APP_ATTEST` is set to `enforce`, check that it accepts a key from a Mac build
+    signed by the paid team, and decide what happens for a Mac on an older macOS.
+  - **Pictures of the window** (Debug builds): `-EmbelDebugSnapshot <name>` saves the window to
+    `~/Library/Containers/com.embel.ios/Data/tmp/EmbelSnapshots/<name>.png` and quits, with no
+    screen-recording permission needed (`MacSnapshot`). Combine it with `-EmbelDebugSample YES` and
+    `-EmbelDebugScreen <screen>`; `-EmbelDebugSnapshotWidth` and `-EmbelDebugSnapshotHeight` resize
+    the window first.
   - **Permissions** are in `Config/EmbelMac.entitlements`: the App Sandbox (required by the Mac App
     Store), outgoing network, files the person picks in an Open or Save panel, and Sign in with Apple.
     Signing with a paid team needs the Mac registered in the team (Xcode offers to do it). To run
