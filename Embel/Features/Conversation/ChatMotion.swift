@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 // How the brand conversation moves, as on the web (docs/chat-feedback.md in the web app): a
 // shimmer on status text, a thinking panel with Embel's thoughts, replies that appear word by
@@ -213,7 +212,7 @@ struct ReplyActions: View {
     var body: some View {
         HStack(spacing: 0) {
             action(copied ? "checkmark" : "doc.on.doc", label: copied ? "Copied" : "Copy") {
-                UIPasteboard.general.string = text
+                Clipboard.copy(text)
                 Haptics.play(.selection)
                 copied = true
                 Task {

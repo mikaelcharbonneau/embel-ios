@@ -1,6 +1,5 @@
 import ImageIO
 import SwiftUI
-import UIKit
 
 /// Pictures for the Styles page and the moodboard: Unsplash photos from their own addresses (as
 /// Unsplash's guidelines ask: never copied), stored pictures from their private route with the
@@ -8,12 +7,12 @@ import UIKit
 actor StyleImages {
     static let shared = StyleImages()
 
-    private let cache = NSCache<NSString, UIImage>()
-    private var loading: [String: Task<UIImage?, Never>] = [:]
+    private let cache = NSCache<NSString, PlatformImage>()
+    private var loading: [String: Task<PlatformImage?, Never>] = [:]
 
     init() { cache.countLimit = 200 }
 
-    func image(for preview: BoardPicture.Preview, api: EmbelWebAPI?) async -> UIImage? {
+    func image(for preview: BoardPicture.Preview, api: EmbelWebAPI?) async -> PlatformImage? {
         let key: String
         switch preview {
         case .remote(let url): key = url.absoluteString
@@ -22,7 +21,7 @@ actor StyleImages {
         }
         if let cached = cache.object(forKey: key as NSString) { return cached }
         if let running = loading[key] { return await running.value }
-        let task = Task<UIImage?, Never> {
+        let task = Task<PlatformImage?, Never> {
             // A picture that can't be read shows its placeholder; why is in the log.
             do {
                 switch preview {
@@ -49,7 +48,7 @@ actor StyleImages {
     }
 
     /// At most 1000 pixels on the long side: enough for the board and the cards.
-    private static func downsample(_ data: Data) -> UIImage? {
+    private static func downsample(_ data: Data) -> PlatformImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -57,7 +56,7 @@ actor StyleImages {
             kCGImageSourceThumbnailMaxPixelSize: 1000,
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return UIImage(cgImage: image)
+        return PlatformImage.decoded(image)
     }
 }
 
@@ -67,7 +66,7 @@ struct StyleImageView: View {
     var colour: String?
     var contentMode: ContentMode = .fill
     @Environment(AppModel.self) private var app
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @State private var failed = false
 
     var body: some View {
@@ -76,7 +75,7 @@ struct StyleImageView: View {
         placeholder
             .overlay {
                 if let image {
-                    Image(uiImage: image)
+                    Image(platformImage: image)
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
                 } else if failed {

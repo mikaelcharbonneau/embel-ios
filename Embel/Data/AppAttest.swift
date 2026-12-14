@@ -8,8 +8,9 @@ import Foundation
 ///
 /// Once per account on this install the app makes a key in the Secure Enclave, has Apple attest it
 /// against a one-time challenge from the server, and registers it. Each AI request is then signed with
-/// that key. Everything here is best effort: when App Attest is unsupported (the Simulator), switched
-/// off on the server, or fails, the request goes out unsigned and the server decides.
+/// that key. Everything here is best effort: when App Attest is unsupported (the Simulator, a Mac on an
+/// older macOS), switched off on the server, or fails, the request goes out unsigned and the server
+/// decides.
 actor AppAttestor {
     typealias Challenge = @Sendable () async throws -> String
     typealias Register = @Sendable (_ keyId: String, _ attestation: Data, _ challenge: String) async throws -> Void
@@ -20,13 +21,17 @@ actor AppAttestor {
 
     private let service = DCAppAttestService.shared
     private let defaults: UserDefaults
+    /// `false` only in the unit tests, so they behave the same on every machine: the Simulator has no
+    /// App Attest, while a real iPhone has it and so does a Mac on macOS 27.
+    private let enabled: Bool
     /// Set when the server says App Attest is off, so the app stops asking until it is launched again.
     private var serverOff = false
     /// An attestation under way, per account, so two requests at once don't each attest a key.
     private var attesting: [String: Task<String?, Never>] = [:]
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, enabled: Bool = true) {
         self.defaults = defaults
+        self.enabled = enabled
     }
 
     /// What the app signs for a request: the method, the path and the hash of the exact body, so a
@@ -42,7 +47,7 @@ actor AppAttestor {
         method: String, path: String, body: Data, userId: String,
         challenge: @escaping Challenge, register: @escaping Register
     ) async -> [String: String]? {
-        guard service.isSupported, !serverOff else { return nil }
+        guard enabled, service.isSupported, !serverOff else { return nil }
         guard let keyId = await key(for: userId, challenge: challenge, register: register) else { return nil }
         let hash = Data(SHA256.hash(data: Self.clientData(method: method, path: path, body: body)))
         do {

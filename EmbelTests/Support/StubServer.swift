@@ -71,8 +71,11 @@ actor StubServer {
     nonisolated func api(userId: String = "user-1") -> EmbelWebAPI {
         EmbelWebAPI(
             baseURL: URL(string: "https://embel.test")!,
-            // Its own storage, so a test never touches the app's saved App Attest key.
-            attestor: AppAttestor(defaults: UserDefaults(suiteName: "EmbelTests.\(UUID().uuidString)") ?? .standard),
+            // Its own storage, so a test never touches the app's saved App Attest key; and no signing,
+            // so the requests are the same on a Mac (which has App Attest) as in the Simulator.
+            attestor: AppAttestor(
+                defaults: UserDefaults(suiteName: "EmbelTests.\(UUID().uuidString)") ?? .standard, enabled: false
+            ),
             transport: { request, upload in try await self.respond(to: request, upload: upload) },
             credentials: { ("token-1", userId) }
         )

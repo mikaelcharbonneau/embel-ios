@@ -24,7 +24,7 @@ struct BrandConversationView: View {
     var body: some View {
         panes
         .navigationTitle(name)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineBarTitle()
         .modifier(BrandHeader(name: name, step: JourneyStep.label(stage: model.conversation?.stage)))
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -69,16 +69,22 @@ struct BrandConversationView: View {
     @ViewBuilder private var panes: some View {
         if pad != nil {
             PadBrandPanes { chat } panel: { BrandSoFarView(conversation: model.conversation) }
-        } else if #available(iOS 27.1, *) {
-            ArrangementView {
-                chat
-            } secondary: {
-                BrandSoFarView(conversation: model.conversation)
-            }
-            .arrangementViewStyle(.split.axes(.horizontal))
-            .background(Tokens.Palette.bgCanvas)
         } else {
+            #if os(iOS)
+            if #available(iOS 27.1, *) {
+                ArrangementView {
+                    chat
+                } secondary: {
+                    BrandSoFarView(conversation: model.conversation)
+                }
+                .arrangementViewStyle(.split.axes(.horizontal))
+                .background(Tokens.Palette.bgCanvas)
+            } else {
+                chat
+            }
+            #else
             chat
+            #endif
         }
     }
 
@@ -297,7 +303,7 @@ struct BrandConversationView: View {
         if conversation.open == nil {
             Note(text: conversation.stage == nil
                 ? "This brand’s conversation hasn’t started yet. Continue it in Embel on the web."
-                : "Strategy and personality are set. Next comes your brand’s name; naming from your iPhone is coming, so continue in Embel on the web for now. You can still ask Embel a question here.")
+                : "Strategy and personality are set. Next comes your brand’s name; naming from your \(Platform.deviceName) is coming, so continue in Embel on the web for now. You can still ask Embel a question here.")
         }
     }
 }
@@ -657,13 +663,19 @@ enum JourneyStep: Int, CaseIterable {
 /// The brand's name and where it is in the journey. On a regular iPhone they sit in the top bar,
 /// between Back and the step menu, with the step in small text under the name. On iPhone Duo the
 /// system draws the bar's buttons down the side and there is no middle of the bar, so they are pinned
-/// at the top left of the page while the conversation scrolls under them.
+/// at the top left of the page while the conversation scrolls under them. On Mac the window's title
+/// is the name, and the step is the small line the window shows beside it.
 private struct BrandHeader: ViewModifier {
     let name: String
     let step: String
     @State private var hinged = DeviceHingeState.found
 
     func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .navigationSubtitle(step)
+            .environment(\.pinsOptions, true)
+        #else
         content
             .toolbar {
                 if !hinged {
@@ -683,6 +695,7 @@ private struct BrandHeader: ViewModifier {
             .modifier(BarTitleRemoved(active: hinged))
             .environment(\.pinsOptions, !hinged)
             .onHingeFound { hinged = $0 }
+        #endif
     }
 
     private func lines(alignment: HorizontalAlignment) -> some View {

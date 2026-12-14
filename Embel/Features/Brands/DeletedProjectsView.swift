@@ -137,6 +137,8 @@ struct DeletedProjectsView: View {
             .background(Tokens.Palette.bgCanvas)
             .navigationTitle("Deleted projects")
             .task { await model.reload(using: api) }
+            // Reload in the Mac's View menu.
+            .onChange(of: shell.reloadRequests) { Task { await model.reload(using: api) } }
             .task(id: model.settling.map(\.id)) {
                 // Every 5 seconds while work is being stopped, as the website checks.
                 while !model.settling.isEmpty, !Task.isCancelled {

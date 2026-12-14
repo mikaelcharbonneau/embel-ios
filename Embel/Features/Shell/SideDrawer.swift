@@ -1,6 +1,8 @@
 import Observation
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 // A surface that opens over the page from one side (the iPad sidebar as a drawer, "the brand so
 // far" over a conversation) and follows the finger.
@@ -222,6 +224,7 @@ struct DrawerPan: ViewModifier {
     var enabled = true
 
     func body(content: Content) -> some View {
+        #if canImport(UIKit)
         // The recogniser that can tell a sideways drag from a scroll came with iOS 18. Before it,
         // the drawer opens and closes with its buttons.
         if #available(iOS 18.0, *) {
@@ -229,9 +232,15 @@ struct DrawerPan: ViewModifier {
         } else {
             content
         }
+        #else
+        // On Mac there is no finger on the surface: it opens and closes with its buttons, and a
+        // click on the dimmed page.
+        content
+        #endif
     }
 }
 
+#if canImport(UIKit)
 @available(iOS 18.0, *)
 private struct SidewaysPan: UIGestureRecognizerRepresentable {
     let drive: DrawerDrive
@@ -297,3 +306,4 @@ private struct SidewaysPan: UIGestureRecognizerRepresentable {
         }
     }
 }
+#endif

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The signed-in app. On iPhone and iPhone Duo it is four tabs with the Menu page; on iPad it is
-/// the sidebar (`PadShell`) at every window size.
+/// the sidebar (`PadShell`) at every window size; on Mac it is the same sidebar in a window (`MacShell`).
 struct AppShell: View {
     let account: Account
     @Environment(AppModel.self) private var app
@@ -10,6 +10,9 @@ struct AppShell: View {
     var body: some View {
         @Bindable var shell = shell
         Group {
+            #if os(macOS)
+            MacShell(account: account, shell: shell)
+            #else
             if UIDevice.current.userInterfaceIdiom == .pad {
                 PadShell(account: account, shell: shell)
             } else {
@@ -24,10 +27,13 @@ struct AppShell: View {
                         if shell.plansOpen { shell.menuOpen = true }
                     }
             }
+            #endif
         }
         .task { await shell.reload(using: app.backend) }
     }
 }
+
+#if os(iOS)
 
 /// How the Menu comes up on iPhone. On a regular iPhone it is a full-height sheet, so it can be
 /// pulled down with a finger: it follows the finger, a flick sends it away, and letting go early
@@ -112,17 +118,20 @@ private struct TabLabel: View {
     }
 }
 
+#endif
+
 /// The Menu button every tab starts its bar with. On iPad the sidebar holds what the Menu page
 /// does, so there is a button only in a phone-width window, where it opens the sidebar as a drawer.
+/// A Mac window always has its sidebar, so it never has the button.
 struct MenuToolbarItem: ToolbarContent {
     let shell: ShellModel
     @Environment(PadChrome.self) private var pad: PadChrome?
 
-    private var shown: Bool { pad == nil || pad?.layout == .drawer }
+    private var shown: Bool { !Platform.isMac && (pad == nil || pad?.layout == .drawer) }
 
     var body: some ToolbarContent {
         if shown {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItem(placement: .barLeading) {
                 Button {
                     if let pad { pad.drawerOpen = true } else { shell.menuOpen = true }
                 } label: {

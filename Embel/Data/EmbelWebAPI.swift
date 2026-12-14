@@ -701,12 +701,12 @@ struct AppleTransactionFailure: Error, Equatable {
         case "billing_active_google":
             return "This workspace pays for its plan through Google Play. Change or cancel it in the Google Play Store app."
         case "apple_other_workspace":
-            return "Your Apple ID already pays for another Embel workspace. Change or cancel that plan in your iPhone’s Settings."
+            return "Your Apple ID already pays for another Embel workspace. Change or cancel that plan in \(Platform.subscriptionSettingsShort)."
         default: break
         }
         if status == 401 { return "Your session ended. Sign in again; your purchase is added to Embel after that." }
-        if definite { return "Embel couldn’t confirm this purchase with Apple. Tap Restore purchases to try again." }
-        return "Apple confirmed the purchase, but Embel couldn’t record it yet. Embel tries again by itself; you can also tap Restore purchases."
+        if definite { return "Embel couldn’t confirm this purchase with Apple. \(Platform.tapCapitalized) Restore purchases to try again." }
+        return "Apple confirmed the purchase, but Embel couldn’t record it yet. Embel tries again by itself; you can also \(Platform.tap) Restore purchases."
     }
 }
 

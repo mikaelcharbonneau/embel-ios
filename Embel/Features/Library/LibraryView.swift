@@ -62,12 +62,14 @@ struct LibraryView: View {
                 .navigationDestination(for: LibraryEntry.self) { entry in
                     AssetDetailView(entry: entry)
                         .navigationTitle(entry.name)
-                        .navigationBarTitleDisplayMode(.inline)
+                        .inlineBarTitle()
                         // The page shows the name itself, under the picture.
                         .modifier(HidesBarTitle())
                 }
         }
         .task { await model.reload(using: api) }
+        // Reload in the Mac's View menu.
+        .onChange(of: shell.reloadRequests) { Task { await model.reload(using: api) } }
         // Folding or unfolding keeps the file that was open: beside the list when wide, pushed when not.
         .onChange(of: wide) { _, wide in
             if wide, let top = path.last {
@@ -81,24 +83,46 @@ struct LibraryView: View {
 
     @ViewBuilder private var panes: some View {
         // Beside the list only when there is a list: an empty or failed library is one message, not two.
+        #if os(iOS)
         if #available(iOS 27.1, *), wide, model.status == .loaded, !model.items.isEmpty {
             ArrangementView {
                 content
             } secondary: {
-                if let selected {
-                    AssetDetailView(entry: selected)
-                        .id(selected.id)
-                } else {
-                    EmbelEmptyState(
-                        systemImage: "photo",
-                        title: "Choose a file",
-                        message: "Pick a file from the list to see it here."
-                    )
-                }
+                chosenFile
             }
             .arrangementViewStyle(.split.axes(.horizontal))
         } else {
             content
+        }
+        #else
+        // A Mac window is always wide enough for the file beside the list, with a line between them.
+        if model.status == .loaded, !model.items.isEmpty {
+            HStack(spacing: 0) {
+                content
+                    .frame(minWidth: 300, maxWidth: .infinity)
+                Rectangle()
+                    .fill(Tokens.Palette.border)
+                    .frame(width: Tokens.Size.border)
+                chosenFile
+                    .frame(minWidth: 320, idealWidth: 420, maxWidth: 480)
+            }
+        } else {
+            content
+        }
+        #endif
+    }
+
+    /// The file chosen in the list, or what to do when none is.
+    @ViewBuilder private var chosenFile: some View {
+        if let selected {
+            AssetDetailView(entry: selected)
+                .id(selected.id)
+        } else {
+            EmbelEmptyState(
+                systemImage: "photo",
+                title: "Choose a file",
+                message: "Pick a file from the list to see it here."
+            )
         }
     }
 
@@ -313,13 +337,13 @@ struct AssetPicture: View {
     /// The long edge to read at, in pixels.
     let side: CGFloat
     @Environment(AppModel.self) private var app
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @State private var failed = false
 
     var body: some View {
         ZStack {
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFit()
                     .accessibilityHidden(true)

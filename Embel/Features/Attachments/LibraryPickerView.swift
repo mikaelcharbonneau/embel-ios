@@ -46,7 +46,7 @@ struct LibraryPickerView: View {
             }
             .background(Tokens.Palette.bgCanvas)
             .navigationTitle("Add from your Library")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineBarTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.disabled(adding)
@@ -62,6 +62,7 @@ struct LibraryPickerView: View {
             }
             .interactiveDismissDisabled(adding)
         }
+        .macSheet(width: 640, height: 560)
         .task { await model.show(.everythingMade, using: api) }
     }
 

@@ -48,7 +48,7 @@ struct DeleteAccountView: View {
                     VStack(alignment: .leading, spacing: Tokens.Space.s3) {
                         point("Your brands, and every file Embel made for them, are deleted.")
                         point("Workspaces you own are deleted, and any plan paid on the Embel website is cancelled.")
-                        point("A plan paid through Apple isn’t cancelled by this. Cancel it first in your iPhone’s Settings: tap your name, then Subscriptions.")
+                        point("A plan paid through Apple isn’t cancelled by this. Cancel it first in \(Platform.subscriptionSettings).")
                         point("Your login is removed. You can’t sign in or get anything back afterwards.")
                     }
                     if let problem {
@@ -102,6 +102,7 @@ struct DeleteAccountView: View {
             }
         }
         .interactiveDismissDisabled(deleting)
+        .macSheet(width: 560, height: 620)
     }
 
     private func point(_ text: String) -> some View {

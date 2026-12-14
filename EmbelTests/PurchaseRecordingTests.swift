@@ -70,7 +70,7 @@ struct PurchaseRecordingTests {
         let lost = AppleTransactionFailure(status: nil, code: nil)
         #expect(lost.message.hasPrefix("Apple confirmed the purchase, but Embel couldn’t record it yet."))
         let refused = AppleTransactionFailure(status: 400, code: nil)
-        #expect(refused.message == "Embel couldn’t confirm this purchase with Apple. Tap Restore purchases to try again.")
+        #expect(refused.message == "Embel couldn’t confirm this purchase with Apple. \(Platform.tapCapitalized) Restore purchases to try again.")
         let notOwner = AppleTransactionFailure(status: 403, code: "workspace_owner_required")
         #expect(notOwner.message == "Only the workspace owner can change the plan.")
     }

@@ -20,6 +20,8 @@ final class ShellModel {
     var settingsCategory: SettingsView.Category = .account
     /// Counts New brand requests, so Home can leave a brand it started and show its prompt again.
     private(set) var newBrandRequests = 0
+    /// Counts Reload requests (the Mac's View menu), so the section on screen reads its own list again.
+    private(set) var reloadRequests = 0
     let brands = BrandsModel()
     private(set) var credits: CreditSummary?
 
@@ -88,6 +90,20 @@ final class ShellModel {
     /// Opens Plans, from anywhere.
     func openPlans() {
         plansOpen = true
+    }
+
+    /// Goes to a section, from anywhere. Choosing Projects from inside a brand returns to the list.
+    func show(_ section: Tab) {
+        menuOpen = false
+        settingsOpen = false
+        if section == .projects { projectsPath = [] }
+        tab = section
+    }
+
+    /// Reads the brands and credits again, and asks the section on screen to read its own list again.
+    func reloadEverything(using backend: EmbelBackend?) async {
+        reloadRequests += 1
+        await reload(using: backend)
     }
 
     /// Goes to Home, where a brand starts.

@@ -1,7 +1,8 @@
 import CryptoKit
 import Foundation
+import ImageIO
 import Testing
-import UIKit
+import UniformTypeIdentifiers
 @testable import Embel
 
 @Suite("Saved brand context")
@@ -137,11 +138,19 @@ struct AttachmentTests {
         return LibraryEntry(item: item, name: "Logo concept 3", brandName: "Kestrel", section: .logoConcepts)
     }
 
-    private func png(side: CGFloat = 8) -> Data {
-        UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).pngData { context in
-            UIColor.black.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: side, height: side))
-        }
+    /// A small black PNG, drawn without UIKit so the test also runs on Mac.
+    private func png(side: Int = 8) -> Data {
+        let context = CGContext(
+            data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        let data = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        CGImageDestinationFinalize(destination)
+        return data as Data
     }
 
     @Test("Files are named for people, without characters a file name can't hold")
@@ -181,7 +190,7 @@ struct AttachmentTests {
         let picture = try AttachedPicture.make(from: entry(), data: png(), mimeType: "image/webp")
         #expect(picture.mimeType == "image/png")
         #expect(picture.name.hasSuffix(".png"))
-        #expect(UIImage(data: picture.data) != nil)
+        #expect(Pictures.size(of: picture.data) != nil)
         #expect(picture.contentHash == SHA256.hash(data: picture.data).map { String(format: "%02x", $0) }.joined())
     }
 

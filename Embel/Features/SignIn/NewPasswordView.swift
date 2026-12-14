@@ -86,7 +86,7 @@ struct NewPasswordView: View {
         Group {
             if shown {
                 TextField("", text: text)
-                    .textInputAutocapitalization(.never)
+                    .plainEntry()
                     .autocorrectionDisabled()
             } else {
                 SecureField("", text: text)

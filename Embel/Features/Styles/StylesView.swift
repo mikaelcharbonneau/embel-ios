@@ -84,6 +84,29 @@ struct StylesView: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        // A Mac has no full-screen cover: the editor takes the gallery's place in the window, with
+        // its title and buttons in the window's toolbar, and gives the place back when it closes.
+        if let session = studio {
+            editor(session)
+        } else {
+            gallery
+        }
+        #else
+        gallery
+            .fullScreenCover(item: $studio) { session in editor(session) }
+        #endif
+    }
+
+    private func editor(_ session: StudioSession) -> some View {
+        StyleStudioView(model: session.model) { didSave in
+            studio = nil
+            saved = didSave
+            Task { await model.reload(using: api) }
+        }
+    }
+
+    private var gallery: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.Space.s4) {
@@ -132,18 +155,13 @@ struct StylesView: View {
             .toolbar { MenuToolbarItem(shell: shell) }
             .refreshable { await model.reload(using: api) }
             .task { await model.reload(using: api) }
+            // Reload in the Mac's View menu.
+            .onChange(of: shell.reloadRequests) { Task { await model.reload(using: api) } }
             .onChange(of: model.status) { _, status in
                 if status == .loaded { lastCount = model.styles.count }
             }
             .onChange(of: model.styles.count) { _, count in
                 if model.status == .loaded { lastCount = count }
-            }
-            .fullScreenCover(item: $studio) { session in
-                StyleStudioView(model: session.model) { didSave in
-                    studio = nil
-                    saved = didSave
-                    Task { await model.reload(using: api) }
-                }
             }
             .alert("Rename style", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("Name", text: $newName)

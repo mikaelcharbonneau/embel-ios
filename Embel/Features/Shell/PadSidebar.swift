@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The iPad sidebar: the Embel wordmark, the workspace, New brand, the three sections and recent
+/// The sidebar on iPad and Mac: the Embel wordmark, the workspace, New brand, the sections and recent
 /// brands, with the credits left and the account at the bottom. Collapsed, it is a rail of icons.
 struct PadSidebar: View {
     /// How the sidebar is on screen.
@@ -11,6 +11,8 @@ struct PadSidebar: View {
         case rail
         /// The full sidebar drawn over the section, closed by its button or by choosing something.
         case drawer
+        /// The Mac window's sidebar column: always full. The window's own button shows and hides it.
+        case column
     }
 
     let account: Account
@@ -20,7 +22,7 @@ struct PadSidebar: View {
     @Environment(AppModel.self) private var app
     @State private var deletingAccount = false
 
-    private static let fullWidth: CGFloat = 248
+    static let fullWidth: CGFloat = 248
     private static let railWidth: CGFloat = 68
     private static let recentCount = 4
 
@@ -28,7 +30,7 @@ struct PadSidebar: View {
         switch presentation {
         case .inline: chrome.collapsed
         case .rail: true
-        case .drawer: false
+        case .drawer, .column: false
         }
     }
 
@@ -101,22 +103,27 @@ struct PadSidebar: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
             }
-            Button {
-                switch presentation {
-                case .inline: chrome.collapsed.toggle()
-                case .rail: chrome.drawerOpen = true
-                case .drawer: chrome.drawerOpen = false
+            if presentation != .column {
+                Button {
+                    switch presentation {
+                    case .inline: chrome.collapsed.toggle()
+                    case .rail: chrome.drawerOpen = true
+                    case .drawer: chrome.drawerOpen = false
+                    case .column: break
+                    }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.embelBody)
+                        .foregroundStyle(Tokens.Palette.textMuted)
+                        .frame(width: Tokens.Size.control, height: Tokens.Size.control)
+                        .contentShape(Rectangle())
                 }
-            } label: {
-                Image(systemName: "sidebar.left")
-                    .font(.embelBody)
-                    .foregroundStyle(Tokens.Palette.textMuted)
-                    .frame(width: Tokens.Size.control, height: Tokens.Size.control)
-                    .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityLabel(presentation == .drawer ? "Close sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(presentation == .drawer ? "Close sidebar" : collapsed ? "Expand sidebar" : "Collapse sidebar")
         }
+        // The same height with or without the button, so the rows under it do not move.
+        .frame(minHeight: Tokens.Size.control)
     }
 
     /// The current workspace; choosing it opens Settings, Workspace, to switch or manage it.
@@ -134,7 +141,7 @@ struct PadSidebar: View {
                     .foregroundStyle(Tokens.Palette.textMuted)
             }
             .padding(.horizontal, Tokens.Space.s3)
-            .frame(minHeight: Tokens.Size.control)
+            .frame(minHeight: Tokens.Size.row)
             .contentShape(controlShape)
         }
         .buttonStyle(.plain)
@@ -182,7 +189,7 @@ struct PadSidebar: View {
             }
             .foregroundStyle(Tokens.Palette.text)
             .padding(.horizontal, Tokens.Space.s3)
-            .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.row, alignment: .leading)
             .background(selected ? Tokens.Palette.bgSelected : .clear, in: controlShape)
             .contentShape(controlShape)
         }
@@ -209,7 +216,7 @@ struct PadSidebar: View {
                         .foregroundStyle(Tokens.Palette.text)
                         .lineLimit(1)
                         .padding(.horizontal, Tokens.Space.s3)
-                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: Tokens.Size.row, alignment: .leading)
                         .background(current ? Tokens.Palette.bgSelected : .clear, in: controlShape)
                         .contentShape(controlShape)
                 }
@@ -246,12 +253,13 @@ struct PadSidebar: View {
                 }
             }
             .padding(.horizontal, collapsed ? 0 : Tokens.Space.s3)
-            .frame(maxWidth: .infinity, minHeight: Tokens.Size.control, alignment: collapsed ? .center : .leading)
+            .frame(maxWidth: .infinity, minHeight: Tokens.Size.row, alignment: collapsed ? .center : .leading)
             .contentShape(controlShape)
         }
         .buttonStyle(.plain)
+        .plainMenu()
         .accessibilityLabel("Account: \(account.email)")
-        .fullScreenCover(isPresented: $deletingAccount) { DeleteAccountView(account: account) }
+        .cover(isPresented: $deletingAccount) { DeleteAccountView(account: account) }
     }
 
     /// A name's first letter on a small square, standing in for a picture.
