@@ -22,6 +22,8 @@ final class ShellModel {
     private(set) var newBrandRequests = 0
     /// Counts Reload requests (the Mac's View menu), so the section on screen reads its own list again.
     private(set) var reloadRequests = 0
+    /// Counts choices of Library while it is on screen, so a file's page gives way to the list.
+    private(set) var libraryListRequests = 0
     let brands = BrandsModel()
     private(set) var credits: CreditSummary?
 
@@ -98,6 +100,11 @@ final class ShellModel {
         settingsOpen = false
         if section == .projects { projectsPath = [] }
         tab = section
+    }
+
+    /// Returns from a file's page to the Library's list.
+    func showLibraryList() {
+        libraryListRequests += 1
     }
 
     /// Reads the brands and credits again, and asks the section on screen to read its own list again.
