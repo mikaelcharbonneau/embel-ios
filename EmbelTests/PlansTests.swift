@@ -204,6 +204,22 @@ struct PlansTests {
 
     private static let silent = "The App Store couldn’t say which plan your Apple account has, so nothing was charged. Check your connection and that you’re signed in to the App Store, then try again."
 
+    @Test("The button doesn't wait for an App Store that takes minutes, and nothing is bought when it answers after all")
+    func appStoreSlow() async {
+        let model = PlansModel(patience: .milliseconds(20))
+        let server = StubServer(Answer.workspaces(), Answer.billing(), Answer.workspaces(), Answer.billing())
+        let api = server.api()
+        await model.load(using: api, from: store)
+        store.asked = { try? await Task.sleep(for: .milliseconds(400)) }
+        let bought = await model.buy("pro", using: api, from: store)
+        #expect(!bought)
+        #expect(!model.busy)
+        #expect(model.message == .problem(Self.silent))
+        try? await Task.sleep(for: .milliseconds(600))
+        #expect(store.bought.isEmpty)
+        #expect(model.message == .problem(Self.silent))
+    }
+
     @Test("What the server says stands in the way is said, also when the App Store doesn't answer")
     func serverFirst() async {
         let (_, api) = await opened(then: Answer.workspaces(), Answer.billing("pro", store: "stripe"))

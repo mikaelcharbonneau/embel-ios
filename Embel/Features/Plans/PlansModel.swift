@@ -150,6 +150,13 @@ final class PlansModel {
     @ObservationIgnored private var recordsLater = false
     /// The message says what stands in the way.
     private var explained = false
+    /// How long the App Store may take to say which plan the Apple account has. It usually takes a moment,
+    /// but has been seen to take minutes, and the button can't wait for that.
+    @ObservationIgnored private let patience: Duration
+
+    init(patience: Duration = .seconds(20)) {
+        self.patience = patience
+    }
 
     var isOwner: Bool { workspace?.isOwner == true }
     /// Apple, Google or Stripe couldn't take the last payment, and is trying again.
@@ -245,7 +252,7 @@ final class PlansModel {
         // The App Store can take its time, so the page doesn't wait for it. Without an answer the page
         // goes by what it knows; buying asks again.
         do {
-            let plan = try await store.applePlan(), before = account
+            let plan = try await ask(store), before = account
             guard mine == readings else { return }
             heard(plan)
             // What was said may be about the Apple account that was signed in before, or about a purchase
@@ -283,7 +290,7 @@ final class PlansModel {
         // What the server says holds whether the App Store answers or not.
         if forSale {
             var answered = false
-            do { answered = heard(try await store.applePlan()) } catch {}
+            do { answered = heard(try await ask(store)) } catch {}
             guard answered else {
                 message = .problem(Self.silentProblem)
                 return false
@@ -397,6 +404,33 @@ final class PlansModel {
         workspaces = reading.workspaces
         billing = reading.billing
         loadFailed = false
+    }
+
+    private struct NoAnswer: Error {}
+
+    @MainActor private final class Waiting {
+        var done = false
+    }
+
+    /// Asks the App Store, and gives up when it takes too long. It isn't known to stop when it is cancelled,
+    /// so its answer is left to come and go.
+    private func ask(_ store: some PlanStore) async throws -> ApplePlan? {
+        let waiting = Waiting(), patience = patience
+        return try await withCheckedThrowingContinuation { continuation in
+            Task {
+                let answer: Result<ApplePlan?, any Error>
+                do { answer = .success(try await store.applePlan()) } catch { answer = .failure(error) }
+                guard !waiting.done else { return }
+                waiting.done = true
+                continuation.resume(with: answer)
+            }
+            Task {
+                try? await Task.sleep(for: patience)
+                guard !waiting.done else { return }
+                waiting.done = true
+                continuation.resume(throwing: NoAnswer())
+            }
+        }
     }
 
     /// The App Store's answer. False when it can't be right: no plan, while the workspace has the one this
