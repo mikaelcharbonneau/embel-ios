@@ -34,6 +34,8 @@ final class AppModel {
     /// Plans bought with Apple's In-App Purchase. It listens for transactions while someone is signed in,
     /// so a renewal or a purchase left unfinished reaches the server even when Plans is closed.
     let purchases = Purchases()
+    /// The AI model that answers in the brand conversation.
+    let aiModels = AIModelChoice()
     /// Whether to offer Continue with Google: only when it is switched on in Supabase.
     private(set) var googleEnabled = false
     /// Whether to offer Sign in with Apple: switched on in Supabase, and this build has the capability.

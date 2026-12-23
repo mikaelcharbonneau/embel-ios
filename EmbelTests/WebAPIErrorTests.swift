@@ -21,6 +21,7 @@ struct WebAPIErrorTests {
         // Conflicts that say what to do keep their code, so the screen can say it.
         Refusal(status: 409, code: "workspace_full", expected: .refused("workspace_full")),
         Refusal(status: 409, code: "style_changed", expected: .refused("style_changed")),
+        Refusal(status: 409, code: "model_unavailable", expected: .modelUnavailable),
         Refusal(status: 429, code: "daily_limit", expected: .dailyLimit),
         Refusal(status: 429, code: "rate_limited", expected: .tooManyRequests),
         Refusal(status: 429, code: nil, expected: .tooManyRequests),
