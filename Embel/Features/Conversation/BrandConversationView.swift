@@ -17,6 +17,7 @@ struct BrandConversationView: View {
     @State private var attachNote: String?
     /// Set beside the iPad sidebar.
     @Environment(PadChrome.self) private var pad: PadChrome?
+    @Environment(AppModel.self) private var app
     /// The conversation shows its end, so new content is followed (otherwise Jump to latest shows).
     @State private var atEnd = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,6 +54,7 @@ struct BrandConversationView: View {
             }
         }
         .task { await model.run() }
+        .task { await app.aiModels.load(using: app.backend?.webAPI) }
         // Something the person asked for could not be done; the message is by the reply box.
         .onChange(of: model.actionError) { _, message in
             if message != nil { Haptics.play(.failure) }
@@ -154,6 +156,7 @@ struct BrandConversationView: View {
                     focused: $replyFocused,
                     onAttach: { choosePictures() },
                     attachEnabled: AttachmentLimits.room(held: attached) > 0,
+                    models: app.aiModels,
                     onSend: sendReply
                 ) {
                     choicesToSend(conversation)

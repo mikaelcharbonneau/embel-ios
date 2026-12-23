@@ -413,16 +413,23 @@ final class EmbelWebAPI: Sendable {
     // MARK: AI steps
 
     /// Asks Embel for the open turn, as the website's project page does. The server gives the key,
-    /// so a repeated tap, a retry or the website asking for the same step all reuse one run.
-    func ask(projectId: String, turn: BrandConversation.OpenTurn) async throws {
+    /// so a repeated tap, a retry or the website asking for the same step all reuse one run. `model` is
+    /// the AI model the person picked, or nil for Embel's default.
+    func ask(projectId: String, turn: BrandConversation.OpenTurn, model: String? = nil) async throws {
         let body = StartGenerationBody(
             kind: turn.kind,
             idempotencyKey: turn.idempotencyKey,
-            input: .init(expectedRevision: turn.inputRevision)
+            input: .init(expectedRevision: turn.inputRevision, model: model)
         )
         let _: GenerationRunResponse = try await send(
             "POST", "/api/projects/\(projectId)/generations", body: body, signed: true
         )
+    }
+
+    /// The AI models the person can pick for the brand conversation, Embel's default first.
+    func aiModels() async throws -> [AIModelOption] {
+        let answer: AIModelsResponse = try await send("GET", "/api/models", body: Optional<Empty>.none)
+        return answer.models
     }
 
     // MARK: App Attest
@@ -638,6 +645,8 @@ enum WebAPIError: Error, Equatable {
     case tooManyRequests
     /// Today's limit for this kind of step is reached (`daily_limit`).
     case dailyLimit
+    /// The AI model asked for is switched off (`model_unavailable`). No credits were used.
+    case modelUnavailable
     case refused(String?)
     case offline
     case unexpectedAnswer
@@ -646,6 +655,7 @@ enum WebAPIError: Error, Equatable {
         switch status {
         case 401: self = .signedOut
         case 402: self = .outOfCredits
+        case 409 where code == "model_unavailable": self = .modelUnavailable
         // Conflicts that say what to do (a style's, a workspace's) keep their code; the rest mean busy.
         case 409: self = code.map { Self.namedConflicts.contains($0) || $0.hasPrefix("style_") } == true ? .refused(code) : .busy
         case 429: self = code == "daily_limit" ? .dailyLimit : .tooManyRequests
@@ -673,6 +683,7 @@ enum WebAPIError: Error, Equatable {
         case .unavailable: "AI is unavailable right now. Your brand is saved; try again in a few minutes."
         case .tooManyRequests: "Too many requests at once. Wait a minute, then try again."
         case .dailyLimit: "You’ve reached today’s limit for this step. Try again tomorrow. Your conversation is saved."
+        case .modelUnavailable: "That AI model isn’t available right now, so Embel is back on its default. No credits were used. Your conversation is saved. Try again."
         case .refused: "Embel couldn’t accept this request. Your brand is saved; try again."
         case .offline: "Embel can’t be reached. Check your connection and try again."
         case .unexpectedAnswer: "Embel sent an answer this app doesn’t understand yet. Update the app, or try again."
@@ -726,7 +737,11 @@ private struct StartBrandBody: Encodable {
 }
 
 private struct StartGenerationBody: Encodable {
-    struct Input: Encodable { let expectedRevision: Int }
+    struct Input: Encodable {
+        let expectedRevision: Int
+        /// Left out of the request when nil.
+        let model: String?
+    }
     let kind: String
     let idempotencyKey: String
     let input: Input
@@ -800,6 +815,7 @@ private struct GenerationRunsResponse: Decodable {
 private struct ConversationResponse: Decodable { let conversation: BrandConversation }
 private struct StartedBrandResponse: Decodable { let project: StartedBrand }
 private struct GenerationRunResponse: Decodable { let run: GenerationRun }
+private struct AIModelsResponse: Decodable { let models: [AIModelOption] }
 
 /// A brand as the start route returns it.
 struct StartedBrand: Decodable, Hashable {

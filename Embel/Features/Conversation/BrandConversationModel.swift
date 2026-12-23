@@ -29,6 +29,8 @@ final class BrandConversationModel {
     let prompt: String?
 
     @ObservationIgnored private let api: EmbelWebAPI?
+    /// Which AI model answers, read each time Embel is asked.
+    @ObservationIgnored private let models: AIModelChoice?
     /// Kept for retries: the same key makes the server return the same brand, never a second one.
     @ObservationIgnored private let requestKey = UUID()
     @ObservationIgnored private var projectId: String?
@@ -49,19 +51,21 @@ final class BrandConversationModel {
     private(set) var arrived: Set<String> = []
 
     /// A brand started from the person's first message.
-    init(prompt: String, attachments: [AttachedPicture] = [], api: EmbelWebAPI?) {
+    init(prompt: String, attachments: [AttachedPicture] = [], api: EmbelWebAPI?, models: AIModelChoice? = nil) {
         self.prompt = prompt
         startFiles = attachments
         self.api = api
+        self.models = models
         askWhenLoaded = true
         phase = .saving
     }
 
     /// An existing brand, opened from the list.
-    init(projectId: String, api: EmbelWebAPI?) {
+    init(projectId: String, api: EmbelWebAPI?, models: AIModelChoice? = nil) {
         prompt = nil
         self.projectId = projectId
         self.api = api
+        self.models = models
         askWhenLoaded = false
         phase = .loading
     }
@@ -302,7 +306,14 @@ final class BrandConversationModel {
                 guard mayAsk, asked.insert(open.turnId).inserted else { return }
                 sending = true
                 defer { sending = false }
-                try await api.ask(projectId: projectId, turn: open)
+                do {
+                    try await api.ask(projectId: projectId, turn: open, model: models?.requested)
+                } catch WebAPIError.modelUnavailable {
+                    // Never answered by another model without a word: the message says so, and the
+                    // next try uses Embel's default.
+                    await models?.drop(using: api)
+                    throw WebAPIError.modelUnavailable
+                }
                 conversation = try await api.conversation(projectId: projectId)
             case .reply, .failed:
                 return

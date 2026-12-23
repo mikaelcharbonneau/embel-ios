@@ -62,7 +62,7 @@ struct ProjectsView: View {
                 }
                 .navigationDestination(for: Brand.self) { brand in
                     BrandConversationView(
-                        model: BrandConversationModel(projectId: brand.id, api: app.backend?.webAPI),
+                        model: BrandConversationModel(projectId: brand.id, api: app.backend?.webAPI, models: app.aiModels),
                         title: brand.name
                     )
                     .id(brand.id)

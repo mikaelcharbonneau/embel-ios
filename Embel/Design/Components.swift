@@ -77,7 +77,8 @@ struct EmbelField<Content: View>: View {
 }
 
 /// The prompt box: a growing text field with its Send button, on one bordered surface. Anything
-/// placed in `above` (choices to send, for example) sits on the same surface, over the field.
+/// placed in `above` (choices to send, for example) sits on the same surface, over the field. Where
+/// the person can choose an AI model, the buttons get a row of their own under the field.
 struct EmbelComposer<Above: View>: View {
     @Binding var text: String
     let placeholder: String
@@ -89,6 +90,8 @@ struct EmbelComposer<Above: View>: View {
     var onAttach: (() -> Void)? = nil
     /// The attach button is off, for example when the box is full.
     var attachEnabled = true
+    /// Offers the AI model that answers, once the server lists more than Embel's default.
+    var models: AIModelChoice? = nil
     var onSend: () -> Void
     @ViewBuilder var above: Above
 
@@ -97,23 +100,17 @@ struct EmbelComposer<Above: View>: View {
         return enabled && !trimmed.isEmpty && trimmed.count <= 12_000
     }
 
+    /// The buttons sit under the field instead of beside it.
+    private var stacked: Bool { models?.hasChoice == true }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             above
+            // The field keeps its place in both layouts, so it keeps the keyboard when the model
+            // list arrives while someone is typing.
             HStack(alignment: .bottom, spacing: Tokens.Space.s2) {
-                if let onAttach {
-                    Button(action: onAttach) {
-                        Image(systemName: "photo.on.rectangle")
-                            .font(.embelLabel)
-                            .foregroundStyle(enabled && attachEnabled ? Tokens.Palette.text : Tokens.Palette.textDisabled)
-                            .frame(width: Tokens.Size.control, height: Tokens.Size.control)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!enabled || !attachEnabled)
-                    .accessibilityLabel("Add from your Library")
-                }
+                if !stacked { attachButton }
                 TextField(placeholder, text: $text, axis: .vertical)
                     .lineLimit(1...6)
                     .font(.embelBody)
@@ -125,27 +122,55 @@ struct EmbelComposer<Above: View>: View {
                     // On a Mac keyboard Return sends, as in the web app; Option-Return starts a new line.
                     .onSubmit(send)
                     #endif
-                Button(action: send) {
-                    Image(systemName: "arrow.up")
-                        .font(.embelLabel)
-                        .frame(width: 36, height: 36)
-                        .foregroundStyle(canSend ? Tokens.Palette.onAccent : Tokens.Palette.textMuted)
-                        .background(
-                            canSend ? Tokens.Palette.accent : Tokens.Palette.bgSunken,
-                            in: RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
-                        )
-                        .frame(width: Tokens.Size.control, height: Tokens.Size.control)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .accessibilityLabel("Send")
+                if !stacked { sendButton }
             }
-            .padding(.leading, onAttach == nil ? Tokens.Space.s4 : Tokens.Space.s1)
-            .padding(.trailing, Tokens.Space.s1)
+            .padding(.leading, stacked || onAttach == nil ? Tokens.Space.s4 : Tokens.Space.s1)
+            .padding(.trailing, stacked ? Tokens.Space.s4 : Tokens.Space.s1)
+            if stacked, let models {
+                HStack(spacing: 0) {
+                    attachButton
+                    AIModelMenu(models: models)
+                    Spacer(minLength: Tokens.Space.s2)
+                    sendButton
+                }
+                .padding(.horizontal, Tokens.Space.s1)
+            }
         }
         .background(Tokens.Palette.bgPaper, in: shape)
         .overlay(shape.strokeBorder(Tokens.Palette.borderControl, lineWidth: Tokens.Size.border))
+    }
+
+    @ViewBuilder private var attachButton: some View {
+        if let onAttach {
+            Button(action: onAttach) {
+                Image(systemName: "photo.on.rectangle")
+                    .font(.embelLabel)
+                    .foregroundStyle(enabled && attachEnabled ? Tokens.Palette.text : Tokens.Palette.textDisabled)
+                    .frame(width: Tokens.Size.control, height: Tokens.Size.control)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!enabled || !attachEnabled)
+            .accessibilityLabel("Add from your Library")
+        }
+    }
+
+    private var sendButton: some View {
+        Button(action: send) {
+            Image(systemName: "arrow.up")
+                .font(.embelLabel)
+                .frame(width: 36, height: 36)
+                .foregroundStyle(canSend ? Tokens.Palette.onAccent : Tokens.Palette.textMuted)
+                .background(
+                    canSend ? Tokens.Palette.accent : Tokens.Palette.bgSunken,
+                    in: RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
+                )
+                .frame(width: Tokens.Size.control, height: Tokens.Size.control)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend)
+        .accessibilityLabel("Send")
     }
 
     private func send() {

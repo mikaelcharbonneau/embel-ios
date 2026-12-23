@@ -78,10 +78,12 @@ struct HomeView: View {
             focused: $focused,
             onAttach: { choosingPictures = true },
             attachEnabled: AttachmentLimits.room(held: attached) > 0,
+            models: app.aiModels,
             onSend: send
         ) {
             AttachmentChips(pictures: attached) { picture in attached.removeAll { $0.id == picture.id } }
         }
+        .task { await app.aiModels.load(using: app.backend?.webAPI) }
         .sheet(isPresented: $choosingPictures) {
             LibraryPickerView(
                 room: AttachmentLimits.room(held: attached),
@@ -103,7 +105,7 @@ struct HomeView: View {
         focused = false
         // One model per send: its request key keeps retries from making a second brand.
         started = StartedConversation(model: BrandConversationModel(
-            prompt: trimmed, attachments: attached, api: app.backend?.webAPI
+            prompt: trimmed, attachments: attached, api: app.backend?.webAPI, models: app.aiModels
         ))
         prompt = ""
         attached = []

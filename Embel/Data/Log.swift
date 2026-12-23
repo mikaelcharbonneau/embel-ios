@@ -78,6 +78,7 @@ extension WebAPIError {
         case .unavailable: "unavailable"
         case .tooManyRequests: "tooManyRequests"
         case .dailyLimit: "dailyLimit"
+        case .modelUnavailable: "modelUnavailable"
         case .refused(let code): "refused(\(code ?? "no code"))"
         case .offline: "offline"
         case .unexpectedAnswer: "unexpectedAnswer"

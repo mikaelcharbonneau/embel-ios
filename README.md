@@ -28,6 +28,10 @@ backend, and nothing in the backend was changed for it.
   saves it, asks Embel to read it, and applies Embel's answer when it settles the step by itself
   (`messages`, `advance` and `open.next` in the web app's `docs/iphone-app-access.md`). Opening a brand
   never starts AI work by itself; only something you send or tap does.
+- **AI model**: Home's prompt box and the reply box offer the AI models the server lists
+  (`GET /api/models`): Embel's default, then Anthropic's Claude models, with what each costs when it
+  is more than a step's usual credits. The choice is remembered on the device and holds for every
+  brand. The menu is hidden while Embel's default is the only model.
 - **Library**: every file Embel has made for your brands, in the web app's two views ("In your
   brands" and "Everything made"), grouped by brand and by the journey's sections, with the same names
   ("Logo concept 3"). Filter by project or file type, search the names on screen, and open a file to
