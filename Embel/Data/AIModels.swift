@@ -14,9 +14,10 @@ struct AIModelOption: Decodable, Hashable, Identifiable {
     /// How many times a step's usual credits the model uses.
     let creditMultiplier: Int
 
-    /// What the model is, and what it costs when that is more than a step's usual credits.
+    /// What the model is, and what it costs when that is more than a step's usual credits. The cost's
+    /// own spaces don't break, so a narrow menu moves all of it to the next line.
     var detail: String {
-        creditMultiplier > 1 ? "\(description) · \(creditMultiplier)× the credits" : description
+        creditMultiplier > 1 ? "\(description) · \(creditMultiplier)×\u{A0}the\u{A0}credits" : description
     }
 }
 
@@ -42,6 +43,9 @@ final class AIModelChoice {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         saved = defaults.string(forKey: Self.key)
+        #if DEBUG
+        if ShellModel.debugSample { options = Self.sample }
+        #endif
     }
 
     /// The model in use, once the list is known. A saved model the server no longer lists counts as
@@ -77,12 +81,6 @@ final class AIModelChoice {
 
     /// Reads what the server offers. Without an answer the list stays as it was.
     func load(using api: EmbelWebAPI?) async {
-        #if DEBUG
-        if ShellModel.debugSample {
-            options = Self.sample
-            return
-        }
-        #endif
         guard let api else { return }
         do {
             options = try await api.aiModels()
@@ -92,10 +90,10 @@ final class AIModelChoice {
     }
 
     /// The server refused the model (it was switched off): back to Embel's default, so trying again
-    /// works. The list is read again the next time a reply box appears.
-    func drop() {
+    /// works, and the list is read again.
+    func drop(using api: EmbelWebAPI) async {
         choose(AIModelOption.defaultId)
-        options = []
+        await load(using: api)
     }
 
     #if DEBUG

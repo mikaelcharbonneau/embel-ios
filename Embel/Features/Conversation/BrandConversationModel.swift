@@ -311,8 +311,7 @@ final class BrandConversationModel {
                 } catch WebAPIError.modelUnavailable {
                     // Never answered by another model without a word: the message says so, and the
                     // next try uses Embel's default.
-                    models?.drop()
-                    await models?.load(using: api)
+                    await models?.drop(using: api)
                     throw WebAPIError.modelUnavailable
                 }
                 conversation = try await api.conversation(projectId: projectId)

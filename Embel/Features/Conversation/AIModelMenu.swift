@@ -28,6 +28,8 @@ struct AIModelMenu: View {
                 .frame(height: Tokens.Size.control)
                 .contentShape(Rectangle())
             }
+            // The reply box sits low, so the menu opens upwards; its order stays as on the web.
+            .menuOrder(.fixed)
             .plainMenu()
             .accessibilityLabel("AI model")
             .accessibilityValue(chosen.name)

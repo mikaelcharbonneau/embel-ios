@@ -38,7 +38,7 @@ struct AIModelTests {
         #expect(models.groups.map(\.provider) == ["OpenAI", "Anthropic"])
         #expect(models.groups.last?.options.map(\.name) == ["Claude Sonnet 5.6", "Claude Opus 5.6"])
         #expect(models.options.map(\.detail) == [
-            "OpenAI’s GPT models", "Balanced for most brands", "Most thoughtful · 2× the credits",
+            "OpenAI’s GPT models", "Balanced for most brands", "Most thoughtful · 2×\u{A0}the\u{A0}credits",
         ])
         #expect(models.chosen?.id == AIModelOption.defaultId)
         #expect(models.requested == nil)
