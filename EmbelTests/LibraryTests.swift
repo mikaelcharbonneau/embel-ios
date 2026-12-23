@@ -3,6 +3,96 @@ import Foundation
 import Testing
 @testable import Embel
 
+/// The rule for where a file opens. The tap and the screen itself are not covered here.
+@MainActor
+@Suite("Where a Library file opens")
+struct LibraryFilePlaceTests {
+    @Test("On iPad it follows the window, whatever the iPadOS version and however the iPad is held", arguments: [
+        (PadChrome.Layout.wide, true),
+        (.rail, false),
+        (.drawer, false),
+    ])
+    func pad(layout: PadChrome.Layout, beside: Bool) {
+        for (systemSplits, widerThanTall) in [(true, true), (true, false), (false, true), (false, false)] {
+            #expect(LibraryView.opensBeside(
+                pad: layout, systemSplits: systemSplits, wide: true, widerThanTall: widerThanTall
+            ) == beside)
+        }
+    }
+
+    @Test("On iPhone it is beside the list only where the system shows them both", arguments: [
+        ("iPhone Duo open, held sideways", true, true, true, true),
+        ("iPhone Duo open, held upright", true, true, false, false),
+        ("iPhone Duo closed, held sideways", true, false, true, false),
+        ("a large iPhone held sideways, before iOS 27.1", false, true, true, false),
+        ("an iPhone held upright", true, false, false, false),
+    ])
+    func phone(held: String, systemSplits: Bool, wide: Bool, widerThanTall: Bool, beside: Bool) {
+        #expect(LibraryView.opensBeside(
+            pad: nil, systemSplits: systemSplits, wide: wide, widerThanTall: widerThanTall
+        ) == beside, "\(held)")
+    }
+}
+
+@Suite("The file open in the Library")
+struct LibraryOpenFileTests {
+    private let files: [LibraryEntry]
+
+    init() throws {
+        let items = try Fixture.libraryItems([Fixture.libraryItem(id: "a2"), Fixture.libraryItem(id: "a1")])
+        files = LibraryBrand.group(items, numbered: true, names: [:]).flatMap(\.sections).flatMap(\.entries)
+        try #require(files.count == 2)
+    }
+
+    @Test("Turning or folding moves the open file to its other place, and back")
+    func turning() {
+        var file = LibraryOpenFile()
+        file.open(files[0], beside: true)
+        #expect(file.besideList == files[0])
+        #expect(file.pages.isEmpty)
+
+        file.move(beside: false, hasList: true)
+        #expect(file.besideList == nil)
+        #expect(file.pages == [files[0]])
+
+        file.move(beside: true, hasList: true)
+        #expect(file.besideList == files[0])
+        #expect(file.pages.isEmpty)
+    }
+
+    @Test("A file closed with Back stays closed, whichever file was open before it")
+    func closed() {
+        var file = LibraryOpenFile()
+        file.open(files[0], beside: true)
+        file.move(beside: false, hasList: true)
+        // Back empties the page stack's path.
+        file.pages = []
+        file.open(files[1], beside: false)
+        file.pages = []
+
+        file.move(beside: true, hasList: true)
+        #expect(file.besideList == nil)
+        file.move(beside: false, hasList: true)
+        #expect(file.pages.isEmpty)
+    }
+
+    @Test("With no list on screen, no file opens by itself and an open page stays")
+    func noList() {
+        var file = LibraryOpenFile()
+        // Filters that match nothing hide the file beside the list, so it must not return as a page.
+        file.open(files[0], beside: true)
+        file.move(beside: false, hasList: false)
+        #expect(file.pages.isEmpty)
+        file.move(beside: true, hasList: true)
+        #expect(file.besideList == nil)
+
+        file.open(files[1], beside: false)
+        file.move(beside: true, hasList: false)
+        #expect(file.pages == [files[1]])
+        #expect(file.besideList == nil)
+    }
+}
+
 @Suite("Library names and sections")
 struct LibraryLabelTests {
     @Test("Stored kinds read as plain names", arguments: [

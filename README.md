@@ -141,7 +141,8 @@ Embel/
   screen and content stays within a reading width. On the inner display, Projects is a
   two-column grid and a brand is an `ArrangementView` (iOS 27.1): the conversation beside "the brand so
   far" (the idea and the choices made at each step), arranged by the system; on the outer display it is
-  the conversation alone. In Debug builds, the launch argument
+  the conversation alone. The Library is split the same way, with the chosen file beside the list; held
+  upright, and on the outer display, a file opens as a page of its own. In Debug builds, the launch argument
   `-EmbelDebugScreen projects|library|menu|brand` opens that screen directly, for screenshots, and
   `-EmbelDebugSample YES` shows the signed-in app with made-up brands and no account (nothing in it
   can be saved or sent; a brand opened there says Embel can't be reached). See Apple's
@@ -157,7 +158,9 @@ Embel/
   that fills the width (three columns in landscape) and its bottom New brand button is left out. The
   screens learn they are beside the sidebar from `PadChrome` in the environment, which is absent on
   iPhone. The sidebar follows the window's width (`PadChrome.Layout`), as the web app's does:
-  - **900 points and wider** (landscape): the layout above.
+  - **900 points and wider** (landscape): the layout above. In the Library, the chosen file opens beside
+    the list; in the two narrower layouts it opens as a page of its own. With the icon rail, choosing
+    Library while that page is showing returns to the list.
   - **600 to 900 points** (portrait on most iPads, a large Split View): the sidebar is always the icon
     rail. Its top button opens the full sidebar as a drawer over the section, which dims; tapping the
     dimmed part, the button again, or anything in the drawer closes it. A brand's conversation has the
@@ -228,8 +231,9 @@ Embel/
   run in stays blank (`EmbelApp.hostingTests`), so nothing signs in or reads the backend.
 - **What they cover**: how a request is built and what each refusal becomes; renaming, deleting and
   restoring a project when the answer is lost; recording an App Store purchase; reading a Library file
-  against its hash; the Library list; the brand conversation (what the app sends by itself and what
-  only after a tap); and the small rules for names, dates, attachments and custom styles.
+  against its hash; the Library list and where a file opens; the brand conversation (what the app sends
+  by itself and what only after a tap); and the small rules for names, dates, attachments and custom
+  styles.
   Not covered: the screens themselves, the Supabase reads in `EmbelBackend`, StoreKit and App Attest
   on a real device, and the Create a custom style model.
 - **Failures.** `EmbelWebAPI` throws only `WebAPIError` (or the more specific `ProjectChangeFailure`

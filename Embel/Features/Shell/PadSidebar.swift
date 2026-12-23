@@ -172,8 +172,9 @@ struct PadSidebar: View {
     private func sectionRow(_ title: String, systemImage: String, tab: ShellModel.Tab) -> some View {
         let selected = shell.tab == tab
         return Button {
-            // Choosing Projects from inside a brand returns to the list.
+            // Choosing Projects from inside a brand returns to the list, as does Library from a file.
             if tab == .projects { shell.projectsPath = [] }
+            if tab == .library, selected { shell.showLibraryList() }
             shell.tab = tab
             went()
         } label: {

@@ -1,21 +1,48 @@
 import SwiftUI
 
 /// The Library tab: every file Embel has made for the workspace's brands, grouped by brand and by
-/// the journey's sections, in the web app's two views. On a wide screen the chosen file opens
-/// beside the list; on a phone-width screen it is pushed.
+/// the journey's sections, in the web app's two views. The chosen file opens beside the list where
+/// there is room (`opensBeside`); elsewhere it is pushed as a page of its own.
 struct LibraryView: View {
     let shell: ShellModel
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var widthClass
     @Environment(PadChrome.self) private var pad: PadChrome?
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model = LibraryModel()
-    @State private var path: [LibraryEntry] = []
-    @State private var selected: LibraryEntry?
+    @State private var openFile = LibraryOpenFile()
+    @State private var widerThanTall = false
+    /// What `beside` was when the app was last on screen.
+    @State private var besideOnScreen = false
     @State private var search = ""
     @State private var searching = false
 
     private var api: EmbelWebAPI? { app.backend?.webAPI }
     private var wide: Bool { widthClass == .regular }
+
+    /// Whether a file has its place beside the list now. Everything on this screen asks this one
+    /// question, so a tap never chooses a file with nowhere to show it.
+    private var beside: Bool {
+        #if os(iOS)
+        // As the app is left, the system also lays it out for iPhone Duo's other display, for the app
+        // switcher. A file that moved with that would be opened anew, so it stays where it is.
+        if scenePhase == .background { return besideOnScreen }
+        var systemSplits = false
+        if #available(iOS 27.1, *) { systemSplits = true }
+        return Self.opensBeside(pad: pad?.layout, systemSplits: systemSplits, wide: wide, widerThanTall: widerThanTall)
+        #else
+        // A Mac window is always wide enough.
+        return true
+        #endif
+    }
+
+    /// On iPad it follows the window, as a brand's panel does. On iPhone the system splits the screen
+    /// (iOS 27.1), and only where it is wider than tall: iPhone Duo held upright shows the list alone.
+    /// It must never say yes where `panes` shows no second half: a tap there would open nothing.
+    static func opensBeside(pad: PadChrome.Layout?, systemSplits: Bool, wide: Bool, widerThanTall: Bool) -> Bool {
+        if let pad { return pad == .wide }
+        return systemSplits && wide && widerThanTall
+    }
 
     /// The names the Projects list shows, so a brand reads the same in both places.
     private var names: [String: String] {
@@ -42,7 +69,7 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $openFile.pages) {
             panes
                 .background(Tokens.Palette.bgCanvas)
                 .navigationTitle("Library")
@@ -67,36 +94,57 @@ struct LibraryView: View {
                         .modifier(HidesBarTitle())
                 }
         }
+        // Read outside the page stack, so it is known while a file covers the list, and over the whole
+        // display, so an open keyboard doesn't count.
+        .background {
+            Color.clear
+                .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { widerThanTall = $0 }
+                .ignoresSafeArea()
+        }
         .task { await model.reload(using: api) }
         // Reload in the Mac's View menu.
         .onChange(of: shell.reloadRequests) { Task { await model.reload(using: api) } }
-        // Folding or unfolding keeps the file that was open: beside the list when wide, pushed when not.
-        .onChange(of: wide) { _, wide in
-            if wide, let top = path.last {
-                selected = top
-                path = []
-            } else if !wide, let selected {
-                path = [selected]
-            }
+        // Folding, turning or resizing keeps the file that was open.
+        .onChange(of: beside, initial: true) {
+            besideOnScreen = beside
+            openFile.move(beside: beside, hasList: hasList)
         }
+        // Choosing Library in the iPad's sidebar returns from a file's page to the list.
+        .onChange(of: shell.libraryListRequests) { openFile.pages = [] }
     }
 
+    /// The file is beside the list only when there is a list: an empty or failed library is one
+    /// message, not two.
+    private var hasList: Bool { model.status == .loaded && !model.items.isEmpty }
+
     @ViewBuilder private var panes: some View {
-        // Beside the list only when there is a list: an empty or failed library is one message, not two.
         #if os(iOS)
-        if #available(iOS 27.1, *), wide, model.status == .loaded, !model.items.isEmpty {
+        if pad != nil {
+            // One layout for every window, so turning the iPad keeps the place in the list.
+            HStack(spacing: 0) {
+                content
+                    .frame(maxWidth: .infinity)
+                if beside, hasList {
+                    chosenFile
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        } else if #available(iOS 27.1, *), wide, hasList {
+            // The system keeps both clear of iPhone Duo's fold. It would also split an upright screen
+            // when the keyboard leaves less height than width, so it is told when not to.
+            let axes: Axis.Set = beside ? .horizontal : []
             ArrangementView {
                 content
             } secondary: {
                 chosenFile
             }
-            .arrangementViewStyle(.split.axes(.horizontal))
+            .arrangementViewStyle(.split.axes(axes))
         } else {
             content
         }
         #else
-        // A Mac window is always wide enough for the file beside the list, with a line between them.
-        if model.status == .loaded, !model.items.isEmpty {
+        // On Mac there is a line between them.
+        if hasList {
             HStack(spacing: 0) {
                 content
                     .frame(minWidth: 300, maxWidth: .infinity)
@@ -114,9 +162,9 @@ struct LibraryView: View {
 
     /// The file chosen in the list, or what to do when none is.
     @ViewBuilder private var chosenFile: some View {
-        if let selected {
-            AssetDetailView(entry: selected)
-                .id(selected.id)
+        if let entry = openFile.besideList {
+            AssetDetailView(entry: entry)
+                .id(entry.id)
         } else {
             EmbelEmptyState(
                 systemImage: "photo",
@@ -247,8 +295,8 @@ struct LibraryView: View {
                                     spacing: Tokens.Space.s3
                                 ) {
                                     ForEach(section.entries) { entry in
-                                        Button { open(entry) } label: {
-                                            AssetTile(entry: entry, selected: wide && selected?.id == entry.id)
+                                        Button { openFile.open(entry, beside: beside) } label: {
+                                            AssetTile(entry: entry, selected: beside && openFile.besideList?.id == entry.id)
                                         }
                                         .buttonStyle(.plain)
                                     }
@@ -277,12 +325,28 @@ struct LibraryView: View {
                 .task { await model.loadMore(using: api) }
         }
     }
+}
 
-    private func open(_ entry: LibraryEntry) {
-        if wide {
-            selected = entry
+/// The file that is open in the Library: beside the list, or as a page over it. It is only ever in one
+/// of the two, so a file that was closed doesn't come back when the window changes.
+struct LibraryOpenFile {
+    private(set) var besideList: LibraryEntry?
+    /// The page stack's path: the file's page, or nothing.
+    var pages: [LibraryEntry] = []
+
+    mutating func open(_ entry: LibraryEntry, beside: Bool) {
+        besideList = beside ? entry : nil
+        pages = beside ? [] : [entry]
+    }
+
+    /// Files now open in the other place, and the open one goes there. Without a list nothing is shown
+    /// beside it, so a page stays as it is and none opens by itself.
+    mutating func move(beside: Bool, hasList: Bool) {
+        if beside {
+            if hasList, let entry = pages.last { open(entry, beside: true) }
         } else {
-            path = [entry]
+            if hasList, let entry = besideList { open(entry, beside: false) }
+            besideList = nil
         }
     }
 }
