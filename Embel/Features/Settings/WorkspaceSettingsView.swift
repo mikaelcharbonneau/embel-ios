@@ -10,6 +10,8 @@ struct WorkspaceSettingsView: View {
     @State private var members: WorkspaceMembers?
     @State private var billing: BillingSummary?
     @State private var candidates: [TransferCandidate] = []
+    /// Counts the readings of the page, so a slow one can't put back what a newer one replaced.
+    @State private var readings = 0
     @State private var loadFailed = false
     @State private var problem: String?
     @State private var busy = false
@@ -23,17 +25,24 @@ struct WorkspaceSettingsView: View {
     @State private var confirm: Confirm?
     @State private var transferTo: String?
 
-    enum Confirm: Identifiable {
-        case remove(WorkspaceMember), leave, newLink, turnOffLink(InviteLink), transfer(TransferCandidate), delete
+    /// Something to confirm, with the workspace it was asked about: the page can turn to another one
+    /// while the question is open, and the answer must never reach that one.
+    struct Confirm: Identifiable {
+        enum Action {
+            case remove(WorkspaceMember), leave, newLink, turnOffLink(InviteLink), transfer(TransferCandidate), delete
+        }
+
+        let action: Action
+        let workspace: WorkspaceSummary
 
         var id: String {
-            switch self {
-            case .remove(let member): "remove-\(member.id)"
-            case .leave: "leave"
-            case .newLink: "new-link"
-            case .turnOffLink: "turn-off-link"
-            case .transfer(let candidate): "transfer-\(candidate.id)"
-            case .delete: "delete"
+            switch action {
+            case .remove(let member): "\(workspace.id)-remove-\(member.id)"
+            case .leave: "\(workspace.id)-leave"
+            case .newLink: "\(workspace.id)-new-link"
+            case .turnOffLink: "\(workspace.id)-turn-off-link"
+            case .transfer(let candidate): "\(workspace.id)-transfer-\(candidate.id)"
+            case .delete: "\(workspace.id)-delete"
             }
         }
     }
@@ -61,7 +70,7 @@ struct WorkspaceSettingsView: View {
             }
         }
         .disabled(busy)
-        .task { await load() }
+        .visitTask { await load() }
         .alert("New workspace", isPresented: $creating) {
             TextField("Workspace name", text: $newName)
             Button("Cancel", role: .cancel) {}
@@ -185,7 +194,7 @@ struct WorkspaceSettingsView: View {
                                 value: member.role == "owner" ? "Owner" : nil
                             )
                             if workspace.isOwner, member.role != "owner" {
-                                Button("Remove") { confirm = .remove(member) }
+                                Button("Remove") { confirm = Confirm(action: .remove(member), workspace: workspace) }
                                     .font(.embelSmall)
                                     .foregroundStyle(Tokens.Palette.textDanger)
                                     .padding(.trailing, Tokens.Space.s4)
@@ -197,7 +206,7 @@ struct WorkspaceSettingsView: View {
                 if workspace.isOwner {
                     invitations(members, workspace: workspace)
                 } else {
-                    Button("Leave workspace") { confirm = .leave }
+                    Button("Leave workspace") { confirm = Confirm(action: .leave, workspace: workspace) }
                         .buttonStyle(EmbelButtonStyle(variant: .secondary))
                         .foregroundStyle(Tokens.Palette.textDanger)
                         .fixedSize()
@@ -262,13 +271,17 @@ struct WorkspaceSettingsView: View {
             ?? "Anyone with the link can join until it expires, 7 days after it’s made.")
         HStack(spacing: Tokens.Space.s2) {
             Button(members.link == nil ? "Make an invite link" : "Make a new link") {
-                if members.link == nil { Task { await makeLink(workspace) } } else { confirm = .newLink }
+                if members.link == nil {
+                    Task { await makeLink(workspace) }
+                } else {
+                    confirm = Confirm(action: .newLink, workspace: workspace)
+                }
             }
             .buttonStyle(EmbelButtonStyle(variant: .secondary))
             .disabled(full)
             .fixedSize()
             if let link = members.link, !link.expired {
-                Button("Turn off link") { confirm = .turnOffLink(link) }
+                Button("Turn off link") { confirm = Confirm(action: .turnOffLink(link), workspace: workspace) }
                     .buttonStyle(EmbelButtonStyle(variant: .secondary))
                     .fixedSize()
             }
@@ -285,7 +298,9 @@ struct WorkspaceSettingsView: View {
                     ForEach(candidates) { Text($0.label).tag(String?.some($0.id)) }
                 }
                 Button("Transfer workspace") {
-                    if let candidate = candidates.first(where: { $0.id == transferTo }) { confirm = .transfer(candidate) }
+                    if let candidate = candidates.first(where: { $0.id == transferTo }) {
+                        confirm = Confirm(action: .transfer(candidate), workspace: workspace)
+                    }
                 }
                 .buttonStyle(EmbelButtonStyle(variant: .secondary))
                 .disabled(transferTo == nil)
@@ -296,7 +311,7 @@ struct WorkspaceSettingsView: View {
             if workspace.first {
                 SettingsNote(text: "Your first workspace can only be deleted together with your account.")
             } else {
-                Button("Delete workspace") { confirm = .delete }
+                Button("Delete workspace") { confirm = Confirm(action: .delete, workspace: workspace) }
                     .buttonStyle(EmbelButtonStyle(variant: .secondary))
                     .foregroundStyle(Tokens.Palette.textDanger)
                     .fixedSize()
@@ -324,19 +339,19 @@ struct WorkspaceSettingsView: View {
     }
 
     private var confirmTitle: String {
-        switch confirm {
+        switch confirm?.action {
         case .remove(let member): "Remove \(Wording.shortened(member.label))?"
         case .leave: "Leave this workspace?"
         case .newLink: "Make a new invite link?"
         case .turnOffLink: "Turn off the invite link?"
         case .transfer(let candidate): "Make \(Wording.shortened(candidate.label)) the owner?"
-        case .delete: "Delete \(current.map { Wording.shortened($0.name) } ?? "this workspace")?"
+        case .delete: "Delete \(confirm.map { Wording.shortened($0.workspace.name) } ?? "this workspace")?"
         case nil: ""
         }
     }
 
     private func confirmBody(_ item: Confirm) -> String {
-        switch item {
+        switch item.action {
         case .remove: "They lose access to this workspace’s brands and credits right away. Brands and files they made stay in the workspace."
         case .leave: "You lose access to its brands and credits right away. Brands and files you made stay in the workspace. To come back, you’ll need a new invitation."
         case .newLink: "The current link stops working. People who already joined stay."
@@ -347,7 +362,7 @@ struct WorkspaceSettingsView: View {
     }
 
     private func confirmAction(_ item: Confirm) -> String {
-        switch item {
+        switch item.action {
         case .remove: "Remove"
         case .leave: "Leave workspace"
         case .newLink: "Make a new link"
@@ -378,41 +393,83 @@ struct WorkspaceSettingsView: View {
 
     private func load() async {
         guard let api else { return }
+        readings += 1
+        let mine = readings
         do {
             let loaded = try await api.workspaces()
-            list = loaded
+            guard mine == readings else { return }
+            show(loaded)
             loadFailed = false
+            if problem == Self.incompleteProblem { problem = nil }
             if let current = loaded.current {
-                name = current.name
+                // Switched on the website or on another device: the rest of the app goes along.
+                Task { await shell.follow(current.id, using: app.backend) }
                 async let members = api.members(of: current.id)
                 async let billing = api.billing()
                 async let candidates: [TransferCandidate] = current.isOwner ? api.transferCandidates(for: current.id) : []
                 // Each part is read by itself: one that fails keeps what it showed, and the page says so.
                 var incomplete = false
-                do { self.members = try await members } catch { incomplete = true }
-                do { self.billing = try await billing } catch { incomplete = true }
-                do { self.candidates = try await candidates } catch { incomplete = true }
-                if incomplete, !Task.isCancelled { problem = Self.incompleteProblem }
+                do {
+                    let read = try await members
+                    if mine == readings {
+                        self.members = read
+                        if problem == Self.staleMembersProblem { problem = nil }
+                    }
+                } catch { incomplete = true }
+                do {
+                    let read = try await billing
+                    if mine == readings { self.billing = read }
+                } catch { incomplete = true }
+                do {
+                    let read = try await candidates
+                    if mine == readings { self.candidates = read }
+                } catch { incomplete = true }
+                if incomplete, mine == readings, !Task.isCancelled { problem = Self.incompleteProblem }
             }
         } catch is CancellationError {
         } catch {
+            guard mine == readings else { return }
             loadFailed = true
             // With a workspace already on screen the failure has no place of its own: it is said here.
             if list != nil { problem = Self.incompleteProblem }
         }
     }
 
+    /// Shows the workspaces as the server has them. When the person is in another one than before, all
+    /// that was read and typed for the last one goes.
+    private func show(_ new: WorkspaceList) {
+        let turned = new.current?.id != current?.id
+        if turned {
+            problem = nil
+            members = nil
+            billing = nil
+            candidates = []
+            confirm = nil
+            transferTo = nil
+            nameNote = nil
+            inviteEmail = ""
+            inviteNote = nil
+        }
+        // A new name that was typed and not saved yet stays when the page is read again.
+        if turned || name == current?.name { name = new.current?.name ?? "" }
+        list = new
+    }
+
     private static let incompleteProblem =
         "Some of this workspace’s details couldn’t be loaded. Check your connection, then open Settings again."
+    private static let staleMembersProblem =
+        "Your change was saved, but the list couldn’t be refreshed. Open Settings again to see it."
 
     /// Reads the members again after a change that was saved. If that fails, the list on screen
     /// stays as it was and the page says so, instead of the list going blank.
     private func refreshMembers(of workspace: WorkspaceSummary, using api: EmbelWebAPI) async {
         do {
-            members = try await api.members(of: workspace.id)
+            let read = try await api.members(of: workspace.id)
+            // The page may have turned to another workspace meanwhile.
+            if workspace.id == current?.id { members = read }
         } catch is CancellationError {
         } catch {
-            problem = "Your change was saved, but the list couldn’t be refreshed. Open Settings again to see it."
+            if workspace.id == current?.id { problem = Self.staleMembersProblem }
         }
     }
 
@@ -430,14 +487,20 @@ struct WorkspaceSettingsView: View {
 
     private func switchTo(_ workspace: WorkspaceSummary) async {
         guard let api else { return }
+        let left = current
         await perform("The workspace couldn’t be switched. Check your connection and try again.") {
-            list = try await api.switchWorkspace(id: workspace.id)
-            members = nil
-            billing = nil
-            candidates = []
-            await load()
-            await shell.reload(using: app.backend)
+            await moved(from: left, to: try await api.switchWorkspace(id: workspace.id))
         }
+    }
+
+    /// Follows the person to another workspace, here and in the rest of the app. After leaving one the
+    /// server chooses the next, so there is no list yet: the reading tells which it is.
+    private func moved(from left: WorkspaceSummary?, to new: WorkspaceList?) async {
+        if let new { show(new) } else { list = nil }
+        shell.moved(from: left?.id, to: new?.current.map { Workspace(id: $0.id, name: $0.name, role: $0.role) })
+        async let brands: Void = shell.reload(using: app.backend)
+        await load()
+        await brands
     }
 
     private func create() async {
@@ -446,11 +509,10 @@ struct WorkspaceSettingsView: View {
             problem = "Use a name of 1 to 80 characters, without line breaks."
             return
         }
+        let left = current
         await perform("The workspace couldn’t be created. Check your connection and try again.") {
             // The new workspace becomes the current one straight away, as on the website.
-            list = try await api.createWorkspace(name: trimmed)
-            await load()
-            await shell.reload(using: app.backend)
+            await moved(from: left, to: try await api.createWorkspace(name: trimmed))
         }
     }
 
@@ -463,7 +525,9 @@ struct WorkspaceSettingsView: View {
         }
         nameNote = nil
         await perform("The name couldn’t be saved. Check your connection and try again.") {
-            list = try await api.renameWorkspace(id: workspace.id, name: trimmed)
+            show(try await api.renameWorkspace(id: workspace.id, name: trimmed))
+            // The answer names the current workspace, which may have been switched on the website.
+            if members == nil { await load() }
             await shell.reload(using: app.backend)
         }
     }
@@ -508,8 +572,9 @@ struct WorkspaceSettingsView: View {
     }
 
     private func run(_ item: Confirm) async {
-        guard let api, let workspace = current else { return }
-        switch item {
+        guard let api else { return }
+        let workspace = item.workspace
+        switch item.action {
         case .remove(let member):
             await perform("This person couldn’t be removed. Try again.") {
                 try await api.removeMember(workspaceId: workspace.id, userId: member.userId)
@@ -522,8 +587,7 @@ struct WorkspaceSettingsView: View {
             }
             await perform("You couldn’t leave the workspace. Try again.") {
                 try await api.removeMember(workspaceId: workspace.id, userId: me.userId)
-                await load()
-                await shell.reload(using: app.backend)
+                await moved(from: workspace, to: nil)
             }
         case .newLink:
             await makeLink(workspace)
@@ -537,9 +601,7 @@ struct WorkspaceSettingsView: View {
             }
         case .delete:
             await perform("The workspace couldn’t be deleted. Check your connection and try again.") {
-                list = try await api.deleteWorkspace(id: workspace.id)
-                await load()
-                await shell.reload(using: app.backend)
+                await moved(from: workspace, to: try await api.deleteWorkspace(id: workspace.id))
             }
         }
     }

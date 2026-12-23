@@ -75,7 +75,7 @@ struct MacShell: View {
         switch shell.tab {
         case .home: HomeView(shell: shell)
         case .projects: ProjectsView(shell: shell)
-        case .library: LibraryView(shell: shell)
+        case .library: LibraryView(shell: shell).id(shell.workspaceChanges)
         case .styles: StylesView(shell: shell)
         case .settings: SettingsView(account: account, shell: shell, standalone: true)
         }

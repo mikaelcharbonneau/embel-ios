@@ -13,6 +13,8 @@ final class BrandsModel {
 
     private(set) var status: Status = .loading
     private(set) var workspace: Workspace?
+    /// Counts the changes from one workspace to another. The first one is no change.
+    private(set) var workspaceChanges = 0
     private(set) var brands: [Brand] = []
     private(set) var loadingMore = false
     private(set) var loadMoreFailed = false
@@ -50,20 +52,40 @@ final class BrandsModel {
         guard let backend else { return }
         generation += 1
         let mine = generation
-        if brands.isEmpty { status = .loading }
+        if status == .failed { status = .loading }
         do {
             let workspace = try await backend.currentWorkspace()
             let page = try await backend.brands(in: workspace, after: nil)
             guard mine == generation else { return }
-            self.workspace = workspace
-            brands = page.brands
-            next = page.next
-            loadMoreFailed = false
-            status = .loaded
+            show(page, in: workspace)
         } catch {
             guard mine == generation, !(error is CancellationError) else { return }
             if brands.isEmpty { status = .failed }
         }
+    }
+
+    /// The workspace is another one when the person switched on the website or on another device.
+    func show(_ page: BrandPage, in workspace: Workspace) {
+        if let last = self.workspace, last.id.lowercased() != workspace.id.lowercased() { workspaceChanges += 1 }
+        self.workspace = workspace
+        brands = page.brands
+        next = page.next
+        loadMoreFailed = false
+        status = .loaded
+        // A next page that was asked for before belongs after the last list, not after this one.
+        generation += 1
+    }
+
+    /// The person moved to another workspace: nothing of the last one stays, nor arrives late. `workspace`
+    /// is nil when the server chose the next one, which the next reading tells.
+    func move(to workspace: Workspace?) {
+        generation += 1
+        workspaceChanges += 1
+        self.workspace = workspace
+        brands = []
+        next = nil
+        loadMoreFailed = false
+        status = .loading
     }
 
     func loadMore(using backend: EmbelBackend?) async {

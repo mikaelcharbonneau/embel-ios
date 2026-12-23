@@ -43,6 +43,10 @@ actor StubServer {
         self.replies = replies
     }
 
+    init(replies: [Reply]) {
+        self.replies = replies
+    }
+
     /// The methods and paths that arrived, in order.
     var lines: [String] { sent.map(\.line) }
 

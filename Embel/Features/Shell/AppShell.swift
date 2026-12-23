@@ -3,6 +3,11 @@ import SwiftUI
 /// The signed-in app. On iPhone and iPhone Duo it is four tabs with the Menu page; on iPad it is
 /// the sidebar (`PadShell`) at every window size; on Mac it is the same sidebar in a window (`MacShell`).
 struct AppShell: View {
+    private struct Place: Equatable {
+        let tab: ShellModel.Tab
+        let menu: Bool
+    }
+
     let account: Account
     @Environment(AppModel.self) private var app
     @State private var shell = ShellModel()
@@ -30,6 +35,10 @@ struct AppShell: View {
             #endif
         }
         .task { await shell.reload(using: app.backend) }
+        // The sections read what they list again on every visit. When that is in another workspace,
+        // because the person switched on the website, the rest of the app goes along. The iPhone's Menu,
+        // which names the workspace, counts as a visit too.
+        .visitTask(id: Place(tab: shell.tab, menu: shell.menuOpen)) { await shell.followWorkspace(using: app.backend) }
     }
 }
 
@@ -92,6 +101,7 @@ struct PhoneTabs: View {
                 .tabItem { TabLabel("Projects", systemImage: "folder") }
                 .tag(ShellModel.Tab.projects)
             LibraryView(shell: shell)
+                .id(shell.workspaceChanges)
                 .tabItem { TabLabel("Library", systemImage: "books.vertical") }
                 .tag(ShellModel.Tab.library)
             StylesView(shell: shell)

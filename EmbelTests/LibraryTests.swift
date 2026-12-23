@@ -91,6 +91,27 @@ struct LibraryOpenFileTests {
         #expect(file.pages == [files[1]])
         #expect(file.besideList == nil)
     }
+
+    @Test("A file that left the list closes beside it; other filters and an open page change nothing")
+    func leftTheList() {
+        let both = files.map(\.item), other = [files[1].item]
+        var file = LibraryOpenFile()
+        file.open(files[0], beside: true)
+        file.listChanged(from: both, to: both)
+        #expect(file.besideList == files[0])
+
+        // Other filters empty the list before they fill it again.
+        file.listChanged(from: both, to: [])
+        file.listChanged(from: [], to: other)
+        #expect(file.besideList == files[0])
+
+        file.listChanged(from: both, to: other)
+        #expect(file.besideList == nil)
+
+        file.open(files[0], beside: false)
+        file.listChanged(from: both, to: other)
+        #expect(file.pages == [files[0]])
+    }
 }
 
 @Suite("Library names and sections")
@@ -323,5 +344,333 @@ struct LibraryModelTests {
         await model.show(.everythingMade, using: api)
         let after = await server.sent
         #expect(after.count == 2)
+    }
+
+    // MARK: Reading the list again
+
+    private func page(_ ids: String..., nextAfter: String? = nil) -> String {
+        Fixture.libraryPage(ids.map { Fixture.libraryItem(id: $0) }, nextAfter: nextAfter)
+    }
+
+    /// The file each request went on from ("-" for the start), and how many files it asked for.
+    private func asked(_ server: StubServer) async throws -> [String] {
+        try await server.sent.map { request in
+            let query = URLComponents(url: request.url, resolvingAgainstBaseURL: true)?.queryItems ?? []
+            let cursor = try query.first { $0.name == "cursor" }?.value.map {
+                try JSONDecoder().decode(LibraryCursor.self, from: Data($0.utf8)).assetId
+            }
+            return "\(cursor ?? "-") \(query.first { $0.name == "limit" }?.value ?? "40")"
+        }
+    }
+
+    @Test("Coming back reads the list as far as it was read before, new files first")
+    func readsAgainAsFar() async throws {
+        let server = StubServer(
+            .json(page("a4", "a3", nextAfter: "a3")), .json(page("a2", "a1", nextAfter: "a1")),
+            // A file was made meanwhile, which leaves the oldest one listed on the third page.
+            .json(page("a5", "a4", nextAfter: "a4")), .json(page("a3", "a2", nextAfter: "a2")),
+            .json(page("a1", "a0", nextAfter: "a0"))
+        )
+        let api = server.api()
+        let model = LibraryModel()
+        await model.reload(using: api)
+        await model.loadMore(using: api)
+        #expect(model.items.map(\.id) == ["a4", "a3", "a2", "a1"])
+
+        await model.reload(using: api)
+        #expect(model.items.map(\.id) == ["a5", "a4", "a3", "a2", "a1", "a0"])
+        #expect(model.status == .loaded)
+        #expect(model.hasMore)
+        // A list that is read again is asked for in the largest pages.
+        #expect(try await asked(server) == ["- 40", "a3 40", "- 100", "a4 100", "a2 100"])
+    }
+
+    @Test("New files show as soon as they arrive, before the rest of a long list is read again")
+    func newFilesFirst() async {
+        let server = HeldServer()
+        let api = server.api()
+        let model = LibraryModel()
+        async let first: Void = model.reload(using: api)
+        await server.answer(0, page("a2", nextAfter: "a2"))
+        await first
+        async let more: Void = model.loadMore(using: api)
+        await server.answer(1, page("a1"))
+        await more
+
+        async let again: Void = model.reload(using: api)
+        await server.answer(2, page("a3", "a2", nextAfter: "a2"))
+        await server.arrived(4)
+        #expect(model.items.map(\.id) == ["a3", "a2", "a1"])
+        // The oldest one was deleted meanwhile, which the last page tells.
+        await server.answer(3, page())
+        await again
+        #expect(model.items.map(\.id) == ["a3", "a2"])
+    }
+
+    @Test("Files that don't join up with the list, such as another workspace's, wait until all is read")
+    func strangersWait() async {
+        let server = HeldServer()
+        let api = server.api()
+        let model = LibraryModel()
+        async let first: Void = model.reload(using: api)
+        await server.answer(0, page("a2", "a1"))
+        await first
+
+        async let again: Void = model.reload(using: api)
+        await server.answer(1, page("b9", nextAfter: "b9"))
+        await server.arrived(3)
+        #expect(model.items.map(\.id) == ["a2", "a1"])
+        await server.answer(2, page("b8"))
+        await again
+        #expect(model.items.map(\.id) == ["b9", "b8"])
+    }
+
+    @Test("Files have numbers only when every file of their brand is listed")
+    func numbers() async {
+        let server = StubServer(
+            .json(page("a1")),
+            .json(page("a3", nextAfter: "a3")), .json(page("a2", "a1")),
+            .json(page("a2")), .json(page("a3", "a2", "a1"))
+        )
+        let api = server.api()
+        let model = LibraryModel()
+        // "In your brands" lists the chosen, liked and saved files only.
+        await model.reload(using: api)
+        #expect(!model.numbered)
+
+        await model.show(.everythingMade, using: api)
+        #expect(!model.numbered)
+        await model.loadMore(using: api)
+        #expect(model.numbered)
+
+        await model.show(format: .some("png"), using: api)
+        #expect(!model.numbered)
+        await model.show(projectId: .some("p1"), format: .some(nil), using: api)
+        #expect(model.numbered)
+    }
+
+    @Test("A page that is refused while a brand's files are read again leaves the filter alone")
+    func laterPageRefused() async {
+        // The server refuses to go on from a file that was deleted between two pages.
+        let server = StubServer(
+            .json(page("a2", nextAfter: "a2")), .json(page("a1")),
+            .json(page("a3", nextAfter: "a3")), .refused(404, code: "not_found")
+        )
+        let api = server.api()
+        let model = LibraryModel()
+        await model.show(projectId: .some("p1"), using: api)
+        await model.loadMore(using: api)
+        await model.reload(using: api)
+        #expect(model.projectId == "p1")
+        #expect(model.items.map(\.id) == ["a2", "a1"])
+        #expect(model.refreshFailed)
+    }
+
+    @Test("A brand that is gone from the workspace takes its filter with it")
+    func filterByGoneBrand() async {
+        let server = StubServer(
+            .json(page("a1")), .refused(404, code: "not_found"), .json(page("a3", "a2")), .refused(404, code: "not_found")
+        )
+        let api = server.api()
+        let model = LibraryModel()
+        await model.show(projectId: .some("p1"), using: api)
+        #expect(model.items.map(\.id) == ["a1"])
+
+        await model.reload(using: api)
+        #expect(model.projectId == nil)
+        #expect(model.items.map(\.id) == ["a3", "a2"])
+        #expect(!model.refreshFailed)
+
+        // Without a filter the same answer is a failure like any other.
+        await model.reload(using: api)
+        #expect(model.refreshFailed)
+    }
+
+    @Test("Files made at the same moment are all read again, whichever of them ends a page")
+    func readsAgainThroughOneMoment() throws {
+        let items = try Fixture.libraryItems([
+            Fixture.libraryItem(id: "b2", createdAt: "2026-12-01T10:00:00.12+00:00"),
+            Fixture.libraryItem(id: "b1", createdAt: "2026-12-01T10:00:00.12+00:00"),
+            Fixture.libraryItem(id: "z9", createdAt: "2026-12-01T10:00:00+00:00"),
+        ])
+        func cursor(_ item: LibraryItem) -> LibraryCursor {
+            LibraryCursor(createdAt: item.asset.createdAt, assetId: item.id, tab: .inYourBrands, projectId: nil, format: nil)
+        }
+        #expect(!cursor(items[0]).reaches(items[1]))
+        #expect(cursor(items[1]).reaches(items[1]))
+        #expect(!cursor(items[1]).reaches(items[2]))
+        #expect(cursor(items[2]).reaches(items[0]))
+    }
+
+    @Test("Files on screen stay when they can't be read again, and the Library says so until they can")
+    func keepsFilesOnFailure() async {
+        let server = StubServer(
+            .json(page("a4", "a3", nextAfter: "a3")), .json(page("a2", nextAfter: "a2")),
+            // The first half arrives, the second doesn't.
+            .json(page("a5", "a4", nextAfter: "a4")), .noConnection,
+            .refused(500),
+            // Leaving while it is read again leaves the list as old as it was.
+            .cancelled,
+            .json(page("a5", "a4", nextAfter: "a4")), .json(page("a3", "a2"))
+        )
+        let api = server.api()
+        let model = LibraryModel()
+        await model.reload(using: api)
+        await model.loadMore(using: api)
+        for _ in 0..<3 {
+            await model.reload(using: api)
+            #expect(model.items.map(\.id) == ["a5", "a4", "a3", "a2"])
+            #expect(model.status == .loaded)
+            #expect(model.refreshFailed)
+            #expect(model.hasMore)
+        }
+        await model.reload(using: api)
+        #expect(model.items.map(\.id) == ["a5", "a4", "a3", "a2"])
+        #expect(!model.refreshFailed)
+    }
+
+    @Test("Leaving while the list is read, or while its next page is, is no failure")
+    func leaving() async {
+        let server = StubServer(.cancelled, .json(page("a3", nextAfter: "a3")), .cancelled, .cancelled, .json(page("a2")))
+        let api = server.api()
+        let model = LibraryModel()
+        await model.reload(using: api)
+        #expect(model.status == .loading)
+
+        await model.reload(using: api)
+        await model.reload(using: api)
+        #expect(model.items.map(\.id) == ["a3"])
+        #expect(model.status == .loaded)
+        #expect(!model.refreshFailed)
+
+        await model.loadMore(using: api)
+        #expect(!model.loadMoreFailed)
+        await model.loadMore(using: api)
+        #expect(model.items.map(\.id) == ["a3", "a2"])
+    }
+
+    @Test("An empty library goes on saying so while it is read again")
+    func emptyAgain() async {
+        let server = HeldServer()
+        let api = server.api()
+        let model = LibraryModel()
+        async let first: Void = model.reload(using: api)
+        await server.arrived(1)
+        #expect(model.status == .loading)
+        await server.answer(0, page())
+        await first
+        #expect(model.status == .loaded)
+
+        async let again: Void = model.reload(using: api)
+        await server.arrived(2)
+        #expect(model.status == .loaded)
+        await server.answer(1, page("a1"))
+        await again
+        #expect(model.items.map(\.id) == ["a1"])
+    }
+
+    @Test("Other filters start with nothing, not with the last filters' files or an empty library")
+    func otherFilters() async {
+        let server = HeldServer()
+        let api = server.api()
+        let model = LibraryModel()
+        async let first: Void = model.reload(using: api)
+        await server.answer(0, page("a1", nextAfter: "a1"))
+        await first
+        async let more: Void = model.loadMore(using: api)
+        await server.arrived(2)
+
+        async let other: Void = model.show(format: .some("png"), using: api)
+        await server.arrived(3)
+        #expect(model.items.isEmpty)
+        #expect(model.status == .loading)
+        // The page asked for with the last filters arrives late.
+        await server.answer(1, page("a0"))
+        await more
+        #expect(model.items.isEmpty)
+        await server.answer(2, page("p1"))
+        await other
+        #expect(model.items.map(\.id) == ["p1"])
+    }
+
+    @Test("The newest reading counts, whichever answer comes last")
+    func newestReading() async {
+        let server = HeldServer()
+        let api = server.api()
+        let model = LibraryModel()
+        async let older: Void = model.reload(using: api)
+        await server.arrived(1)
+        async let newer: Void = model.reload(using: api)
+        await server.answer(1, page("a2", "a1"))
+        await newer
+        await server.answer(0, page("a1"))
+        await older
+        #expect(model.items.map(\.id) == ["a2", "a1"])
+    }
+
+    @Test("A next page that arrives while the list is read again is part of what is read again")
+    func pageDuringReading() async {
+        let server = HeldServer()
+        let api = server.api()
+        let model = LibraryModel()
+        async let first: Void = model.reload(using: api)
+        await server.answer(0, page("a4", nextAfter: "a4"))
+        await first
+
+        async let more: Void = model.loadMore(using: api)
+        await server.arrived(2)
+        async let again: Void = model.reload(using: api)
+        await server.arrived(3)
+        await server.answer(1, page("a3", "a2"))
+        await more
+        #expect(model.items.map(\.id) == ["a4", "a3", "a2"])
+        await server.answer(2, page("a5", "a4", nextAfter: "a4"))
+        await server.answer(3, page("a3", "a2"))
+        await again
+        #expect(model.items.map(\.id) == ["a5", "a4", "a3", "a2"])
+        #expect(!model.hasMore)
+    }
+
+    @Test("A next page asked for before the list was read again is left out, and can be asked for at once")
+    func pageAfterReading() async {
+        let server = HeldServer()
+        let api = server.api()
+        let model = LibraryModel()
+        async let first: Void = model.reload(using: api)
+        await server.answer(0, page("a3", nextAfter: "a3"))
+        await first
+
+        async let late: Void = model.loadMore(using: api)
+        await server.arrived(2)
+        async let again: Void = model.reload(using: api)
+        await server.answer(2, page("a4", "a3", nextAfter: "a3"))
+        await again
+        #expect(!model.loadingMore)
+
+        async let next: Void = model.loadMore(using: api)
+        await server.arrived(4)
+        await server.answer(1, page("a1"))
+        await late
+        #expect(model.items.map(\.id) == ["a4", "a3"])
+        #expect(model.loadingMore)
+        await server.answer(3, page("a2", "a1"))
+        await next
+        #expect(model.items.map(\.id) == ["a4", "a3", "a2", "a1"])
+    }
+
+    @Test("Reading again ends, however many new files the server has")
+    func readingEnds() async {
+        // Every page is new files only, so the one file listed before is never reached.
+        let pages = (0..<10).map { StubServer.Reply.json(page("n\(9 - $0)", nextAfter: "n\(9 - $0)")) }
+        let server = StubServer(replies: [.json(page("a1", nextAfter: "a1"))] + pages)
+        let api = server.api()
+        let model = LibraryModel()
+        await model.reload(using: api)
+        await model.reload(using: api)
+        #expect(model.items.count == 10)
+        #expect(model.items.first?.id == "n9")
+        #expect(model.hasMore)
+        let sent = await server.sent
+        #expect(sent.count == 11)
     }
 }

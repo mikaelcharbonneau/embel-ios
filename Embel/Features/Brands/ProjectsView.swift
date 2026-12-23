@@ -96,6 +96,12 @@ struct ProjectsView: View {
                 .modifier(ProjectFailureAlert(model: lifecycle) {
                     Task { await shell.reload(using: app.backend) }
                 })
+                // Another workspace: its projects, without what the last one had open over them.
+                .onChange(of: shell.workspaceChanges) {
+                    showingDeleted = false
+                    lifecycle.notice = nil
+                    search = ""
+                }
         }
     }
 
@@ -177,7 +183,8 @@ struct ProjectsView: View {
             .padding(.vertical, Tokens.Space.s2)
         }
         .searchable(text: $search, isPresented: $searching, prompt: "Search projects")
-        .refreshable { await shell.reload(using: app.backend) }
+        // Its own task: a change on screen meanwhile would cancel the one of the pull.
+        .refreshable { await Task { await shell.reload(using: app.backend) }.value }
         .safeAreaInset(edge: .bottom) {
             // In the same columns as the cards, so on a wide screen the button stays on one side of the fold.
             // The iPad sidebar has its own New brand button; in a phone-width window it is put away.

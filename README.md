@@ -174,7 +174,10 @@ Embel/
     button back.
 
   The sections are the same views in all three, so turning the iPad or resizing the window keeps the
-  place and anything typed. Search has one button everywhere (the system's). All four orientations
+  place and anything typed. A section that was opened stays alive behind the one on screen, so the
+  Library, Styles, Deleted projects and Settings' Workspace and Usage pages read what they show again on
+  every visit (`visitTask`; a plain `task` would run once). Projects shares the shell's list, which is
+  read when the app opens, after changes and on a pull. Search has one button everywhere (the system's). All four orientations
   are supported on iPad. In Debug builds on iPad, `-EmbelDebugScreen menu` opens the drawer and
   `-EmbelDebugScreen panel` opens a brand with its panel showing.
 
