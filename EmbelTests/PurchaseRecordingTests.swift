@@ -71,8 +71,11 @@ struct PurchaseRecordingTests {
         #expect(lost.message.hasPrefix("Apple confirmed the purchase, but Embel couldn’t record it yet."))
         let refused = AppleTransactionFailure(status: 400, code: nil)
         #expect(refused.message == "Embel couldn’t confirm this purchase with Apple. \(Platform.tapCapitalized) Restore purchases to try again.")
-        let notOwner = AppleTransactionFailure(status: 403, code: "workspace_owner_required")
-        #expect(notOwner.message == "Only the workspace owner can change the plan.")
+        // Refused for good, after Apple took the payment: each says how to get it back.
+        for code in ["workspace_owner_required", "billing_active_stripe", "billing_active_google", "apple_other_workspace"] {
+            let failure = AppleTransactionFailure(status: 409, code: code)
+            #expect(failure.message.contains("ask for a refund at reportaproblem.apple.com"), "\(code)")
+        }
     }
 
     @Test("Each plan has one App Store product, and back")

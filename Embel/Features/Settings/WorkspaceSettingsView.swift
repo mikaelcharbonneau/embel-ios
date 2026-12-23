@@ -405,7 +405,7 @@ struct WorkspaceSettingsView: View {
                 // Switched on the website or on another device: the rest of the app goes along.
                 Task { await shell.follow(current.id, using: app.backend) }
                 async let members = api.members(of: current.id)
-                async let billing = api.billing()
+                async let billing = api.billing(of: current.id)
                 async let candidates: [TransferCandidate] = current.isOwner ? api.transferCandidates(for: current.id) : []
                 // Each part is read by itself: one that fails keeps what it showed, and the page says so.
                 var incomplete = false

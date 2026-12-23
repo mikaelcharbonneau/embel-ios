@@ -37,15 +37,18 @@ backend, and nothing in the backend was changed for it.
   ("Logo concept 3"). Filter by project or file type, search the names on screen, and open a file to
   see it at full size and save or share it. Pictures are read through the web app's private preview
   route and checked against the file's recorded hash before they are shown or shared.
+- **Plans**: the workspace's plan and credits, and Pro or Studio through Apple's In-App Purchase. Apple
+  charges before Embel hears of a purchase, so the app asks the server and the App Store first
+  (`PlansModel.buy`). It buys nothing when the workspace already pays somewhere else, when another Apple
+  account pays for it, when this Apple account's plan is another workspace's, or when it can't find out.
 - **Sign out** from the Menu.
 - **iPad**: the same app with a sidebar instead of tabs, in landscape, portrait and narrow windows (see "iPad" below).
 - **Mac**: the same app as a native Mac app, with the iPad's sidebar in a window, a menu bar and
   keyboard shortcuts (see "Mac" below).
 
 Not here yet: logo previews and progress in the Projects list, liking, saving and choosing files in
-Library and a file's earlier versions, Plans, Settings, stopping Embel while it works, changing an earlier answer, retrying a failed step, the Name step and
-everything after it (Slogan, Identity, Assets), creating an account with email, password reset,
-Continue with Apple and switching workspace. Those stay on the web for now.
+Library and a file's earlier versions, stopping Embel while it works, changing an earlier answer, the
+Name step and everything after it (Slogan, Identity, Assets). Those stay on the web for now.
 
 Creating a brand needs the web app's iPhone access (embel pull request #319, `docs/iphone-app-access.md`
 there) to be live on the server `EMBEL_WEB_HOST` points at (`www.embel.xyz` by default).
@@ -237,7 +240,8 @@ Embel/
   `EmbelWebAPI` the answers a test lists and keeps what the app sent. While tests run, the app they
   run in stays blank (`EmbelApp.hostingTests`), so nothing signs in or reads the backend.
 - **What they cover**: how a request is built and what each refusal becomes; renaming, deleting and
-  restoring a project when the answer is lost; recording an App Store purchase; reading a Library file
+  restoring a project when the answer is lost; what is checked before an App Store purchase, and
+  recording one; reading a Library file
   against its hash; the Library list and where a file opens; the brand conversation (what the app sends
   by itself and what only after a tap); and the small rules for names, dates, attachments and custom
   styles.

@@ -30,7 +30,7 @@ enum PlanProducts {
 /// so a purchase made offline or during an outage is sent again later instead of being lost.
 @MainActor
 @Observable
-final class Purchases {
+final class Purchases: PlanStore {
     enum Outcome {
         case recorded(BillingSummary)
         /// Ask to Buy and other approvals: the plan starts once approved.
@@ -41,13 +41,15 @@ final class Purchases {
     enum PurchaseError: Error {
         case unverified
         case noWorkspace
+        case notOnSale
     }
 
     /// The App Store's products by plan id ("pro", "studio"); empty until loaded.
     private(set) var products: [String: Product] = [:]
     private(set) var productsFailed = false
-    /// The last plan the server recorded outside a screen's own purchase (a renewal, an approval).
-    private(set) var lastRecorded: BillingSummary?
+    /// Counts what the server recorded outside a screen's own purchase (a renewal, an approval), for any
+    /// workspace, so Plans knows when to read its own again.
+    private(set) var recordings = 0
     /// Purchases Apple confirmed that the server hasn't recorded yet, by transaction id. While any
     /// wait, Plans offers Restore purchases instead of buying again.
     private(set) var unrecorded: Set<UInt64> = []
@@ -88,9 +90,27 @@ final class Purchases {
         }
     }
 
+    /// The two plans are one subscription group, in which an Apple account has one subscription: the last
+    /// one it bought, whether it still runs or not.
+    func applePlan() async throws -> ApplePlan? {
+        await loadProducts()
+        guard let subscription = products.values.first?.subscription else { throw PurchaseError.notOnSale }
+        let plans = try await subscription.status.compactMap { status -> (bought: Date, plan: ApplePlan)? in
+            guard case .verified(let transaction) = status.transaction, transaction.ownershipType == .purchased
+            else { return nil }
+            return (transaction.purchaseDate, ApplePlan(
+                originalId: String(transaction.originalID),
+                workspaceId: transaction.appAccountToken?.uuidString.lowercased(),
+                running: [.subscribed, .inGracePeriod, .inBillingRetryPeriod].contains(status.state)
+            ))
+        }
+        return plans.max { $0.bought < $1.bought }?.plan
+    }
+
     /// Buys a plan for a workspace. The workspace id travels with the purchase as its app account
     /// token, so a transaction that arrives later still names the workspace it pays for.
-    func buy(_ product: Product, workspaceId: String) async throws -> Outcome {
+    func buy(_ plan: String, workspaceId: String) async throws -> Outcome {
+        guard let product = products[plan] else { throw PurchaseError.notOnSale }
         guard let token = UUID(uuidString: workspaceId) else { throw PurchaseError.noWorkspace }
         switch try await product.purchase(options: [.appAccountToken(token)]) {
         case .success(let result):
@@ -161,7 +181,8 @@ final class Purchases {
             return
         }
         do {
-            lastRecorded = try await record(transaction, jws: result.jwsRepresentation, workspaceId: token.uuidString.lowercased())
+            _ = try await record(transaction, jws: result.jwsRepresentation, workspaceId: token.uuidString.lowercased())
+            recordings += 1
         } catch {
             // `record` keeps what the server hasn't taken in `unrecorded`, so Plans offers Restore
             // purchases, and StoreKit hands the transaction over again the next time the app opens.

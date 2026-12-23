@@ -9,13 +9,7 @@ struct PlansView: View {
     let shell: ShellModel
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
-    @State private var billing: BillingSummary?
-    @State private var workspace: WorkspaceSummary?
-    @State private var loadFailed = false
-    @State private var buying: String?
-    @State private var restoring = false
-    @State private var problem: String?
-    @State private var notice: String?
+    @State private var model = PlansModel()
     @State private var managing = false
 
     private static let order = ["free", "pro", "studio"]
@@ -28,24 +22,38 @@ struct PlansView: View {
     private static let fallbackPeople = ["free": 1, "pro": 3, "studio": 10]
 
     private var purchases: Purchases { app.purchases }
-    private var isOwner: Bool { workspace?.isOwner == true }
-    private var store: String? { billing?.store }
-    /// The plan is paid on the website (Stripe) or in the Android app (Google Play): it can't be bought or
-    /// changed here, and Apple would charge for a purchase the server then refuses.
-    private var paysElsewhere: Bool { store == "stripe" || store == "google" }
-    private var current: String { billing?.currentPlanId ?? "free" }
+    private var api: EmbelWebAPI? { app.backend?.webAPI }
+    private var store: String? { model.billing?.store }
+    /// The plan is paid through Apple, or none is: what Apple says about payments applies.
+    private var paysHere: Bool { store == nil || store == "apple" }
+    private var current: String { model.billing?.currentPlanId ?? "free" }
 
     var body: some View {
+        ScrollViewReader { page in
+            plans
+                // What came of a button further down is said at the top.
+                .onChange(of: model.message) { _, message in
+                    guard let message else { return }
+                    withAnimation { page.scrollTo(Self.top, anchor: .top) }
+                    AccessibilityNotification.Announcement(message.text).post()
+                }
+        }
+    }
+
+    private static let top = "top"
+
+    private var plans: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Tokens.Space.s6) {
-                if let workspace {
+                if let workspace = model.workspace {
                     (Text("For ") + Text(workspace.name).bold())
                         .font(.embelBody)
                         .foregroundStyle(Tokens.Palette.textMuted)
                 }
-                if let problem { EmbelErrorMessage(text: problem) }
-                if let notice {
-                    Text(notice)
+                switch model.message {
+                case .problem(let text): EmbelErrorMessage(text: text)
+                case .notice(let text):
+                    Text(text)
                         .font(.embelBody)
                         .foregroundStyle(Tokens.Palette.text)
                         .padding(Tokens.Space.s4)
@@ -54,13 +62,14 @@ struct PlansView: View {
                             RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
                                 .strokeBorder(Tokens.Palette.border, lineWidth: Tokens.Size.border)
                         )
+                case nil: EmptyView()
                 }
-                if loadFailed, billing == nil {
+                if model.loadFailed, model.billing == nil {
                     EmbelErrorMessage(text: "This workspace’s plan can’t be shown right now. Check your connection and try again.")
                     Button("Try again") { Task { await load() } }
                         .buttonStyle(EmbelButtonStyle(variant: .secondary))
                         .fixedSize()
-                } else if let billing {
+                } else if let billing = model.billing {
                     currentPlan(billing)
                     statusNotes(billing)
                     LazyVGrid(
@@ -78,28 +87,28 @@ struct PlansView: View {
             .frame(maxWidth: 960, alignment: .leading)
             .padding(Tokens.Space.s4)
             .frame(maxWidth: .infinity)
+            .id(Self.top)
         }
         .background(Tokens.Palette.bgCanvas)
         .navigationTitle("Plans")
-        .task { await load() }
+        // Read again on every visit: the plan may have been bought or changed on the website meanwhile.
+        .visitTask { await load() }
         #if os(macOS)
-        // A Mac has no in-app subscriptions sheet: the App Store's own page opens instead, and the
-        // plan is read again when the person comes back to Embel.
+        // A Mac has no in-app subscriptions sheet: the App Store's own page opens instead. The plan is
+        // read again when the person comes back to Embel, from there or from the website.
         .onChange(of: managing) {
             guard managing else { return }
             managing = false
             if let url = URL(string: "https://apps.apple.com/account/subscriptions") { openURL(url) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if billing?.store == "apple" { Task { await refresh() } }
+            Task { await refresh() }
         }
         #else
         .manageSubscriptionsSheet(isPresented: $managing)
         .onChange(of: managing) { if !managing { Task { await refresh() } } }
         #endif
-        .onChange(of: purchases.lastRecorded?.periodEnd) {
-            if let recorded = purchases.lastRecorded { billing = recorded }
-        }
+        .onChange(of: purchases.recordings) { Task { await load() } }
     }
 
     // MARK: Parts
@@ -121,12 +130,9 @@ struct PlansView: View {
     }
 
     @ViewBuilder private func statusNotes(_ billing: BillingSummary) -> some View {
-        if !isOwner {
-            SettingsNote(text: "Only the workspace owner can change the plan.")
-        } else if store == "stripe" {
-            SettingsNote(text: "This workspace pays for its plan on the Embel website. Change or cancel it there.")
-        } else if store == "google" {
-            SettingsNote(text: "This workspace pays for its plan through Google Play. Change or cancel it in the Google Play Store app on the Android device that bought it.")
+        // Not twice, when a button was just answered with it.
+        if let obstacle = model.obstacle, model.message?.text.hasPrefix(obstacle.message) != true {
+            SettingsNote(text: obstacle.message)
         }
         if billing.subscription?.status == "past_due" {
             SettingsNote(
@@ -138,7 +144,7 @@ struct PlansView: View {
                 danger: true
             )
         }
-        if purchases.productsFailed, isOwner, !paysElsewhere {
+        if purchases.productsFailed, model.isOwner, paysHere {
             SettingsNote(text: "Plans can’t be bought from the App Store right now. Try again later.", danger: true)
         }
     }
@@ -194,36 +200,34 @@ struct PlansView: View {
             }
         } else if let pending = subscription?.pendingPlanId, pending == plan {
             SettingsNote(text: "Starts on \(SettingsDates.renewalDay(subscription?.currentPeriodEnd ?? billing.periodEnd)).")
-        } else if !isOwner || paysElsewhere {
-            EmptyView()
-        } else if store == "apple" && plan == current {
+        } else if store == "apple", plan == current, model.obstacle == nil {
             Button("Manage subscription") { managing = true }
                 .buttonStyle(EmbelButtonStyle(variant: .secondary))
-        } else if let product = purchases.products[plan] {
+        } else if model.sells(plan), purchases.products[plan] != nil {
             Button {
-                Task { await buy(product, plan: plan) }
+                Task { await buy(plan) }
             } label: {
-                if buying == plan {
+                if model.buying == plan {
                     ProgressView().tint(plan == "pro" && store == nil ? Tokens.Palette.onAccent : Tokens.Palette.text)
                 } else {
                     Text(store == "apple" ? "Switch to \(name)" : "Upgrade to \(name)")
                 }
             }
             .buttonStyle(EmbelButtonStyle(variant: plan == "pro" && store == nil ? .primary : .secondary))
-            .disabled(buying != nil || restoring || !purchases.unrecorded.isEmpty)
+            .disabled(model.busy || !purchases.unrecorded.isEmpty)
         }
     }
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s3) {
-            if isOwner, !paysElsewhere {
+            if model.isOwner, paysHere {
                 Button {
                     Task { await restore() }
                 } label: {
-                    BusyLabel(busy: restoring) { Text("Restore purchases") }
+                    BusyLabel(busy: model.restoring) { Text("Restore purchases") }
                 }
                 .buttonStyle(EmbelButtonStyle(variant: .secondary))
-                .disabled(buying != nil || restoring)
+                .disabled(model.busy)
                 .fixedSize()
             }
             SettingsNote(text: "Payment is charged to your Apple account. The subscription renews each month unless it’s cancelled at least 24 hours before the end of the period. Manage or cancel it in your Apple account settings. Credits don’t carry over to the next month.")
@@ -270,93 +274,35 @@ struct PlansView: View {
     private func load() async {
         #if DEBUG
         if ShellModel.debugSample {
-            // Debug builds only: no account, so a made-up Free workspace, as on the other screens.
-            workspace = WorkspaceSummary(id: ShellModel.sampleWorkspaceId, name: "Sample workspace", role: "owner", first: true, memberCount: 1)
-            billing = BillingSummary(
-                planId: "free", balance: 30, periodEnd: "2026-12-31T00:00:00Z", subscription: nil,
-                workspace: nil, plans: nil, store: nil)
+            model.loadSample()
             await purchases.loadProducts()
             return
         }
         #endif
-        guard let api = app.backend?.webAPI else { return }
         async let products: Void = purchases.loadProducts()
-        do {
-            async let list = api.workspaces()
-            async let summary = api.billing()
-            let (loadedList, loadedBilling) = try await (list, summary)
-            workspace = loadedList.current
-            billing = loadedBilling
-            loadFailed = false
-        } catch is CancellationError {
-        } catch {
-            loadFailed = true
+        await model.load(using: api, from: purchases)
+        // The sidebar and the Menu name the plan too.
+        if let billing = model.billing, let shown = shell.credits, shown.planId != billing.currentPlanId {
+            await shell.reload(using: app.backend)
         }
         await products
     }
 
+    /// The same, with the rest of the app, when the plan or credits may have changed here.
     private func refresh() async {
-        guard let api = app.backend?.webAPI else { return }
-        do {
-            billing = try await api.billing()
-        } catch is CancellationError {
-            return
-        } catch {
-            // The plan on screen may be out of date; say so rather than show it as current.
-            problem = "Your plan couldn’t be refreshed. Check your connection, then open Plans again."
-            return
-        }
+        await load()
         await shell.reload(using: app.backend)
     }
 
-    private func buy(_ product: Product, plan: String) async {
-        guard let workspace else { return }
-        buying = plan
-        problem = nil
-        notice = nil
-        defer { buying = nil }
-        do {
-            switch try await purchases.buy(product, workspaceId: workspace.id) {
-            case .recorded(let updated):
-                billing = updated
-                notice = "Thank you. This workspace’s \(updated.planName) plan is active."
-                Haptics.play(.success)
-                await shell.reload(using: app.backend)
-            case .pending:
-                notice = "Waiting for approval. Your plan starts once it’s approved."
-            case .cancelled:
-                break
-            }
-        } catch let failure as AppleTransactionFailure {
-            problem = failure.message
-            Haptics.play(.failure)
-        } catch Purchases.PurchaseError.unverified {
-            // Apple reported a purchase the app could not verify: whether it was charged is not known here.
-            problem = "Apple’s confirmation of this purchase couldn’t be verified, so your plan wasn’t changed. If you were charged, \(Platform.tap) Restore purchases."
-            Haptics.play(.failure)
-        } catch {
-            problem = "The purchase didn’t go through. Nothing was charged. Try again."
-            Haptics.play(.failure)
-        }
+    private func buy(_ plan: String) async {
+        let bought = await model.buy(plan, using: api, from: purchases)
+        if bought { Haptics.play(.success) } else if case .problem = model.message { Haptics.play(.failure) }
+        // What stood in the way is new here, too. Only changing one's mind leaves all as it was.
+        if model.message == nil { await load() } else { await refresh() }
     }
 
     private func restore() async {
-        guard let workspace else { return }
-        restoring = true
-        problem = nil
-        notice = nil
-        defer { restoring = false }
-        do {
-            if let updated = try await purchases.restore(workspaceId: workspace.id) {
-                await refresh()
-                if updated.store == "apple" { notice = "Your purchases are restored." }
-            } else {
-                notice = "This Apple ID has no Embel plan to restore."
-            }
-        } catch let failure as AppleTransactionFailure {
-            problem = failure.message
-        } catch {
-            problem = "Purchases couldn’t be restored. Check your connection and try again."
-        }
+        await model.restore(from: purchases)
+        await refresh()
     }
 }

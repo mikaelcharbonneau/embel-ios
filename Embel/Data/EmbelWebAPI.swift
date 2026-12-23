@@ -504,31 +504,42 @@ final class EmbelWebAPI: Sendable {
 
     /// Sends a request and decodes its answer. A `signed` request (one that starts AI work) carries an
     /// App Attest assertion when the app can make one. If the server refuses it as unverified, it is
-    /// sent once more with a fresh assertion, then once with a newly attested key.
+    /// sent once more with a fresh assertion, then once with a newly attested key. `workspaceId` names the
+    /// workspace it is about; without one the server takes the workspace the person is in.
     func send<Body: Encodable, Answer: Decodable>(
-        _ method: String, _ path: String, body: Body?, signed: Bool = false, timeout: TimeInterval = 30
+        _ method: String, _ path: String, body: Body?, signed: Bool = false, workspaceId: String? = nil,
+        timeout: TimeInterval = 30
     ) async throws -> Answer {
-        guard signed else { return try await sendOnce(method, path, body: body, signed: false, timeout: timeout) }
+        guard signed else {
+            return try await sendOnce(
+                method, path, body: body, signed: false, workspaceId: workspaceId, timeout: timeout
+            )
+        }
         do {
-            return try await sendOnce(method, path, body: body, signed: true, timeout: timeout)
+            return try await sendOnce(
+                method, path, body: body, signed: true, workspaceId: workspaceId, timeout: timeout
+            )
         } catch WebAPIError.refused(.some("app_attest_required")) {
             // Two requests signed at once can reach the server out of order; a fresh signature fixes that.
         }
         do {
-            return try await sendOnce(method, path, body: body, signed: true, timeout: timeout)
+            return try await sendOnce(
+                method, path, body: body, signed: true, workspaceId: workspaceId, timeout: timeout
+            )
         } catch WebAPIError.refused(.some("app_attest_required")) {
             // The server doesn't know this key (a reinstall, or it was revoked): attest a new one.
             let (_, userId) = try await login()
             await attestor.forgetKey(for: userId)
         }
-        return try await sendOnce(method, path, body: body, signed: true, timeout: timeout)
+        return try await sendOnce(method, path, body: body, signed: true, workspaceId: workspaceId, timeout: timeout)
     }
 
     private func sendOnce<Body: Encodable, Answer: Decodable>(
-        _ method: String, _ path: String, body: Body?, signed: Bool, timeout: TimeInterval
+        _ method: String, _ path: String, body: Body?, signed: Bool, workspaceId: String?, timeout: TimeInterval
     ) async throws -> Answer {
         let made = try await self.request(method, path, timeout: timeout)
         var request = made.request
+        if let workspaceId { request.setValue(workspaceId.lowercased(), forHTTPHeaderField: "X-Embel-Workspace") }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)
@@ -706,15 +717,20 @@ struct AppleTransactionFailure: Error, Equatable {
         return ![401, 408, 429].contains(status)
     }
 
+    /// Said after Apple took the payment. Plans asks before (`PlanObstacle`), so a refusal here is about
+    /// something that changed while the person was paying.
     var message: String {
+        let refund = " If Apple charged you, cancel the new plan in \(Platform.subscriptionSettingsShort) and ask for a refund at reportaproblem.apple.com."
         switch code {
-        case "workspace_owner_required": return "Only the workspace owner can change the plan."
+        case "workspace_owner_required":
+            return "Only the workspace owner can change the plan, so Embel can’t use this purchase." + refund
         case "billing_active_stripe":
-            return "This workspace already pays for its plan on the Embel website. Manage it there."
+            return "This workspace already pays for its plan on the Embel website, so Embel can’t use this purchase." + refund
         case "billing_active_google":
-            return "This workspace pays for its plan through Google Play. Change or cancel it in the Google Play Store app."
+            return "This workspace already pays for its plan through Google Play, so Embel can’t use this purchase." + refund
         case "apple_other_workspace":
-            return "Your Apple ID already pays for another Embel workspace. Change or cancel that plan in \(Platform.subscriptionSettingsShort)."
+            // Apple changed the plan its account already had, and tells the server so by itself.
+            return "Your Apple account pays for another Embel workspace, so this purchase went there. If you don’t want it, ask for a refund at reportaproblem.apple.com."
         default: break
         }
         if status == 401 { return "Your session ended. Sign in again; your purchase is added to Embel after that." }

@@ -155,12 +155,14 @@ struct BillingSummary: Decodable {
     let store: String?
 
     var currentPlanId: String { subscription?.planId ?? planId }
-    var planName: String {
-        switch currentPlanId {
+    var planName: String { Self.name(of: currentPlanId) }
+
+    static func name(of planId: String) -> String {
+        switch planId {
         case "free": "Free"
         case "pro": "Pro"
         case "studio": "Studio"
-        default: currentPlanId.prefix(1).uppercased() + currentPlanId.dropFirst()
+        default: planId.prefix(1).uppercased() + planId.dropFirst()
         }
     }
 }
@@ -284,8 +286,12 @@ extension EmbelWebAPI {
         )
     }
 
-    func billing() async throws -> BillingSummary {
-        let answer: BillingAnswer = try await send("GET", "/api/billing", body: Optional<Empty>.none)
+    /// A workspace's plan and credits. It is always named: the person may have switched to another one
+    /// on the website, and the server would answer for that.
+    func billing(of workspaceId: String) async throws -> BillingSummary {
+        let answer: BillingAnswer = try await send(
+            "GET", "/api/billing", body: Optional<Empty>.none, workspaceId: workspaceId
+        )
         return answer.billing
     }
 
