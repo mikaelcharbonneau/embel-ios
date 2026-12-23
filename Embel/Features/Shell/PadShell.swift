@@ -153,7 +153,7 @@ struct PadShell: View {
         ZStack {
             section(.home) { HomeView(shell: shell) }
             section(.projects) { ProjectsView(shell: shell) }
-            section(.library) { LibraryView(shell: shell) }
+            section(.library) { LibraryView(shell: shell).id(shell.workspaceChanges) }
             section(.styles) { StylesView(shell: shell) }
             section(.settings) { SettingsView(account: account, shell: shell, standalone: true) }
         }
@@ -163,10 +163,7 @@ struct PadShell: View {
     @ViewBuilder private func section(_ tab: ShellModel.Tab, @ViewBuilder content: () -> some View) -> some View {
         let shown = shell.tab == tab
         if shown || visited.contains(tab) {
-            content()
-                .opacity(shown ? 1 : 0)
-                .allowsHitTesting(shown)
-                .accessibilityHidden(!shown)
+            content().keptAlive(shown: shown)
         }
     }
 }

@@ -285,11 +285,13 @@ final class EmbelWebAPI: Sendable {
 
     // MARK: Library
 
-    /// One page of the Library: the files of the person's workspace, newest first.
+    /// One page of the Library: the files of the person's workspace, newest first. The server sends 40
+    /// at a time unless it is asked for another number, up to 100.
     func library(
-        tab: LibraryTab, projectId: String?, format: String?, after cursor: LibraryCursor?
+        tab: LibraryTab, projectId: String?, format: String?, after cursor: LibraryCursor?, limit: Int? = nil
     ) async throws -> LibraryPage {
         var query = [URLQueryItem(name: "tab", value: tab.rawValue)]
+        if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
         if let projectId { query.append(URLQueryItem(name: "projectId", value: projectId.lowercased())) }
         if let format { query.append(URLQueryItem(name: "format", value: format)) }
         if let cursor {

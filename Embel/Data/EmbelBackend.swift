@@ -227,11 +227,16 @@ final class EmbelBackend: Sendable {
 
     // MARK: Workspaces and brands
 
-    /// The workspace the person works in: the one they chose last on the web, else their first
-    /// (`public.current_workspace`).
-    func currentWorkspace() async throws -> Workspace {
+    /// The id of the workspace the person works in: the one they chose last on any device, else their
+    /// first (`public.current_workspace`).
+    func currentWorkspaceId() async throws -> String {
         let id: String? = try await client.rpc("current_workspace").execute().value
         guard let id else { throw BackendError.noWorkspace }
+        return id
+    }
+
+    func currentWorkspace() async throws -> Workspace {
+        let id = try await currentWorkspaceId()
         let all: [Workspace] = try await client.rpc("list_my_workspaces").execute().value
         guard let workspace = all.first(where: { $0.id.lowercased() == id.lowercased() }) else {
             throw BackendError.noWorkspace

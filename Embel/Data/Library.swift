@@ -42,6 +42,13 @@ struct LibraryCursor: Codable, Hashable {
         try container.encode(projectId, forKey: .projectId)
         try container.encode(format, forKey: .format)
     }
+
+    /// Whether the list, newest first, holds this file by the time it gets here. A cursor carries the
+    /// date and id of the last file before it, and files made together share a date. The server writes
+    /// every date in UTC, so they compare as they are.
+    func reaches(_ item: LibraryItem) -> Bool {
+        (createdAt, assetId.lowercased()) <= (item.asset.createdAt, item.asset.id.lowercased())
+    }
 }
 
 /// A file in the Library with the brand it belongs to and the version to show.

@@ -351,7 +351,7 @@ private struct UsageSettingsView: View {
             .disabled(loading)
             .fixedSize()
         }
-        .task { await load() }
+        .visitTask { await load() }
     }
 
     private func load() async {

@@ -9,18 +9,28 @@ final class StylesModel {
 
     private(set) var status: Status = .loading
     private(set) var styles: [CustomStyleSummary] = []
+    /// The styles on screen couldn't be read again, so newer ones may be missing.
+    private(set) var refreshFailed = false
     /// A rename, duplicate or delete that failed.
     var problem: String?
+    @ObservationIgnored private var generation = 0
 
+    /// Reads the styles again. What is on screen stays until they arrive, and when they can't be read.
     func reload(using api: EmbelWebAPI?) async {
         guard let api else { return }
-        if styles.isEmpty { status = .loading }
+        generation += 1
+        let mine = generation
+        if status == .failed { status = .loading }
         do {
-            styles = try await api.styles()
+            let read = try await api.styles()
+            // An answer that was asked for before a later change would undo it on screen.
+            guard mine == generation else { return }
+            styles = read
             status = .loaded
-        } catch is CancellationError {
+            refreshFailed = false
         } catch {
-            if styles.isEmpty { status = .failed }
+            guard mine == generation, !(error is CancellationError) else { return }
+            if styles.isEmpty { status = .failed } else { refreshFailed = true }
         }
     }
 
@@ -84,6 +94,17 @@ struct StylesView: View {
     }
 
     var body: some View {
+        content
+            // Another workspace: its styles, from the start. An editor that is open stays until it is closed.
+            .onChange(of: shell.workspaceChanges) {
+                model = StylesModel()
+                renaming = nil
+                deleting = nil
+                saved = false
+            }
+    }
+
+    @ViewBuilder private var content: some View {
         #if os(macOS)
         // A Mac has no full-screen cover: the editor takes the gallery's place in the window, with
         // its title and buttons in the window's toolbar, and gives the place back when it closes.
@@ -101,7 +122,8 @@ struct StylesView: View {
     private func editor(_ session: StudioSession) -> some View {
         StyleStudioView(model: session.model) { didSave in
             studio = nil
-            saved = didSave
+            // A style of the workspace that was left isn't on this page.
+            saved = didSave && session.workspaceChanges == shell.workspaceChanges
             Task { await model.reload(using: api) }
         }
     }
@@ -150,11 +172,19 @@ struct StylesView: View {
                 }
                 .padding(Tokens.Space.s4)
             }
+            .refreshNotice(
+                "Your styles couldn’t be refreshed. Check your connection and try again.",
+                // A change that failed says so itself, with the same way out.
+                shown: model.refreshFailed && model.problem == nil
+            ) {
+                await model.reload(using: api)
+            }
             .background(Tokens.Palette.bgCanvas)
             .navigationTitle("Styles")
             .toolbar { MenuToolbarItem(shell: shell) }
-            .refreshable { await model.reload(using: api) }
-            .task { await model.reload(using: api) }
+            // Its own task: a change on screen meanwhile would cancel the one of the pull.
+            .refreshable { await Task { await model.reload(using: api) }.value }
+            .visitTask(id: ObjectIdentifier(model)) { await model.reload(using: api) }
             // Reload in the Mac's View menu.
             .onChange(of: shell.reloadRequests) { Task { await model.reload(using: api) } }
             .onChange(of: model.status) { _, status in
@@ -227,12 +257,14 @@ struct StylesView: View {
 
     private func create() {
         saved = false
-        studio = StudioSession(model: StyleStudioModel(api: api))
+        studio = StudioSession(model: StyleStudioModel(api: api), workspaceChanges: shell.workspaceChanges)
     }
 
     private func open(_ style: CustomStyleSummary) {
         saved = false
-        studio = StudioSession(model: StyleStudioModel(api: api, opening: style))
+        studio = StudioSession(
+            model: StyleStudioModel(api: api, opening: style), workspaceChanges: shell.workspaceChanges
+        )
     }
 }
 
@@ -240,6 +272,8 @@ struct StylesView: View {
 struct StudioSession: Identifiable {
     let id = UUID()
     let model: StyleStudioModel
+    /// How many changes of workspace there had been when it was opened.
+    let workspaceChanges: Int
 }
 
 // MARK: Cards

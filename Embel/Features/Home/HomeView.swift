@@ -63,6 +63,11 @@ struct HomeView: View {
                 BrandConversationView(model: conversation.model)
             }
             .onChange(of: shell.newBrandRequests) { started = nil }
+            // The pictures come from the Library of the workspace that was left.
+            .onChange(of: shell.workspaceChanges) {
+                attached = []
+                choosingPictures = false
+            }
             .onChange(of: started) { _, now in
                 // Back from a brand started here: the lists should know it.
                 if now == nil { Task { await shell.reload(using: app.backend) } }

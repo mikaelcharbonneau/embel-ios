@@ -27,7 +27,7 @@ final class DeletedProjectsModel {
         }
         generation += 1
         let mine = generation
-        if projects.isEmpty { status = .loading }
+        if status == .failed { status = .loading }
         do {
             let page = try await api.deletedProjects(after: nil)
             guard mine == generation else { return }
@@ -35,6 +35,8 @@ final class DeletedProjectsModel {
             next = page.next
             loadMoreFailed = false
             status = .loaded
+            // A next page that was asked for before belongs after the last list, not after this one.
+            generation += 1
         } catch {
             guard mine == generation, !(error is CancellationError) else { return }
             if projects.isEmpty { status = .failed }
@@ -136,7 +138,7 @@ struct DeletedProjectsView: View {
         content
             .background(Tokens.Palette.bgCanvas)
             .navigationTitle("Deleted projects")
-            .task { await model.reload(using: api) }
+            .visitTask { await model.reload(using: api) }
             // Reload in the Mac's View menu.
             .onChange(of: shell.reloadRequests) { Task { await model.reload(using: api) } }
             .task(id: model.settling.map(\.id)) {
@@ -238,7 +240,8 @@ struct DeletedProjectsView: View {
             .padding(.vertical, Tokens.Space.s2)
         }
         .searchable(text: $search, prompt: "Search deleted projects")
-        .refreshable { await model.reload(using: api) }
+        // Its own task: a change on screen meanwhile would cancel the one of the pull.
+        .refreshable { await Task { await model.reload(using: api) }.value }
     }
 
     private func restore(_ project: DeletedProject) {

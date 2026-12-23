@@ -51,10 +51,23 @@ struct LibraryView: View {
 
     private var needle: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The loaded files, grouped, with search applied to the names on screen.
+    /// The loaded files, grouped.
+    private var groups: [LibraryBrand] {
+        LibraryBrand.group(model.items, numbered: model.numbered, names: names)
+    }
+
+    /// An open file as the list has it now: it may have been chosen, or got a newer version, since.
+    private func latest(_ opened: LibraryEntry) -> LibraryEntry {
+        for brand in groups {
+            for section in brand.sections {
+                if let entry = section.entries.first(where: { $0.id == opened.id }) { return entry }
+            }
+        }
+        return opened
+    }
+
+    /// The same with search applied to the names on screen.
     private var brands: [LibraryBrand] {
-        // Numbers are real only when every file of every brand is loaded and none is filtered out.
-        let groups = LibraryBrand.group(model.items, numbered: !model.hasMore && model.format == nil, names: names)
         guard !needle.isEmpty else { return groups }
         return groups.compactMap { brand in
             let sections = brand.sections
@@ -86,8 +99,10 @@ struct LibraryView: View {
                     }
                     ToolbarItem(placement: .primaryAction) { filterMenu }
                 }
-                .navigationDestination(for: LibraryEntry.self) { entry in
+                .navigationDestination(for: LibraryEntry.self) { opened in
+                    let entry = latest(opened)
                     AssetDetailView(entry: entry)
+                        .id(entry.item.displayedVersion?.versionId)
                         .navigationTitle(entry.name)
                         .inlineBarTitle()
                         // The page shows the name itself, under the picture.
@@ -101,7 +116,7 @@ struct LibraryView: View {
                 .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { widerThanTall = $0 }
                 .ignoresSafeArea()
         }
-        .task { await model.reload(using: api) }
+        .visitTask { await model.reload(using: api) }
         // Reload in the Mac's View menu.
         .onChange(of: shell.reloadRequests) { Task { await model.reload(using: api) } }
         // Folding, turning or resizing keeps the file that was open.
@@ -109,6 +124,7 @@ struct LibraryView: View {
             besideOnScreen = beside
             openFile.move(beside: beside, hasList: hasList)
         }
+        .onChange(of: model.items) { before, now in openFile.listChanged(from: before, to: now) }
         // Choosing Library in the iPad's sidebar returns from a file's page to the list.
         .onChange(of: shell.libraryListRequests) { openFile.pages = [] }
     }
@@ -162,9 +178,11 @@ struct LibraryView: View {
 
     /// The file chosen in the list, or what to do when none is.
     @ViewBuilder private var chosenFile: some View {
-        if let entry = openFile.besideList {
+        if let opened = openFile.besideList {
+            let entry = latest(opened)
             AssetDetailView(entry: entry)
-                .id(entry.id)
+                // A newer version is another file to get, not the one that was got before.
+                .id([entry.id, entry.item.displayedVersion?.versionId])
         } else {
             EmbelEmptyState(
                 systemImage: "photo",
@@ -266,7 +284,8 @@ struct LibraryView: View {
                 Text(model.tab.title)
                     .font(.embelSmall)
                     .foregroundStyle(Tokens.Palette.textMuted)
-                if brands.isEmpty {
+                // While there is more to read, nothing can be said about what isn't found yet.
+                if brands.isEmpty, !model.hasMore {
                     VStack(spacing: Tokens.Space.s3) {
                         Text("No files match “\(needle)”")
                             .font(.embelTitleSmall)
@@ -310,10 +329,17 @@ struct LibraryView: View {
             .padding(.horizontal, Tokens.Space.s4)
             .padding(.vertical, Tokens.Space.s3)
         }
-        .refreshable { await model.reload(using: api) }
+        // Its own task: a change on screen meanwhile would cancel the one of the pull.
+        .refreshable { await Task { await model.reload(using: api) }.value }
+        .refreshNotice(
+            "Your library couldn’t be refreshed. Check your connection and try again.", shown: model.refreshFailed
+        ) {
+            await model.reload(using: api)
+        }
     }
 
-    /// The next page is read when the end of the list comes on screen; after a failure it waits for a tap.
+    /// The next page is read when the end of the list comes on screen, and the ones after it for as long
+    /// as the end stays there, as it can during a search. After a failure it waits for a tap.
     @ViewBuilder private var more: some View {
         if model.loadMoreFailed {
             Button("Couldn’t load more. Try again") { Task { await model.loadMore(using: api) } }
@@ -322,7 +348,13 @@ struct LibraryView: View {
             ProgressView()
                 .accessibilityLabel("Loading more files")
                 .frame(maxWidth: .infinity, minHeight: Tokens.Size.control)
-                .task { await model.loadMore(using: api) }
+                .visitTask {
+                    while !Task.isCancelled {
+                        await model.loadMore(using: api)
+                        // The files just added take the end off the screen, which stops this.
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                }
         }
     }
 }
@@ -337,6 +369,13 @@ struct LibraryOpenFile {
     mutating func open(_ entry: LibraryEntry, beside: Bool) {
         besideList = beside ? entry : nil
         pages = beside ? [] : [entry]
+    }
+
+    /// A file that left the list when it was read again, such as one that isn't chosen anymore, doesn't
+    /// stay open beside it. Other filters empty the list first, and close nothing.
+    mutating func listChanged(from before: [LibraryItem], to now: [LibraryItem]) {
+        guard let id = besideList?.id, !now.isEmpty else { return }
+        if before.contains(where: { $0.id == id }), !now.contains(where: { $0.id == id }) { besideList = nil }
     }
 
     /// Files now open in the other place, and the open one goes there. Without a list nothing is shown
@@ -402,6 +441,8 @@ struct AssetPicture: View {
     let side: CGFloat
     @Environment(AppModel.self) private var app
     @State private var image: PlatformImage?
+    /// The version `image` shows.
+    @State private var shown: String?
     @State private var failed = false
 
     var body: some View {
@@ -424,11 +465,14 @@ struct AssetPicture: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: version?.versionId) {
-            guard let version, version.canPreview, let api = app.backend?.webAPI else { return }
+        // A picture that couldn't be read is tried again on the next visit.
+        .visitTask(id: version?.versionId) {
+            guard let version, version.canPreview, version.versionId != shown, let api = app.backend?.webAPI
+            else { return }
             let loaded = await LibraryImages.shared.thumbnail(for: version, side: side, api: api)
             if Task.isCancelled { return }
             image = loaded
+            shown = loaded == nil ? nil : version.versionId
             failed = loaded == nil
         }
     }

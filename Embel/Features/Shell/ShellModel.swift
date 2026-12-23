@@ -18,7 +18,7 @@ final class ShellModel {
     var plansOpen = false
     /// The Settings category to show: Account, Workspace or Usage.
     var settingsCategory: SettingsView.Category = .account
-    /// Counts New brand requests, so Home can leave a brand it started and show its prompt again.
+    /// Counts requests for Home's prompt, so Home can leave a brand it started and show it again.
     private(set) var newBrandRequests = 0
     /// Counts Reload requests (the Mac's View menu), so the section on screen reads its own list again.
     private(set) var reloadRequests = 0
@@ -26,6 +26,9 @@ final class ShellModel {
     private(set) var libraryListRequests = 0
     let brands = BrandsModel()
     private(set) var credits: CreditSummary?
+    /// Counts moves to another workspace. The Library and Styles start over with each one, so nothing
+    /// of the last workspace stays on screen: its files, a filter by one of its brands, an open file.
+    var workspaceChanges: Int { brands.workspaceChanges }
 
     func reload(using backend: EmbelBackend?) async {
         #if DEBUG
@@ -38,7 +41,9 @@ final class ShellModel {
         #endif
         await brands.reload(using: backend)
         guard let backend, let workspace = brands.workspace else { return }
-        credits = await backend.creditSummary(for: workspace)
+        let credits = await backend.creditSummary(for: workspace)
+        // The person may have moved to another workspace meanwhile.
+        if brands.workspace?.id == workspace.id { self.credits = credits }
         #if DEBUG
         applyDebugStart()
         #endif
@@ -100,6 +105,36 @@ final class ShellModel {
         settingsOpen = false
         if section == .projects { projectsPath = [] }
         tab = section
+    }
+
+    /// The person moved to another workspace in Settings: its name shows at once, and its brands and
+    /// credits once they are read. The brand that is open in Projects and the one started from Home
+    /// close, as the website leaves a brand's page then.
+    func moved(from left: String?, to workspace: Workspace?) {
+        // An answer can take long enough for a visit to have followed by itself. What the person opened
+        // since then is in the new workspace, and stays. (Which one that is, only leaving doesn't say.)
+        let shown = brands.workspace?.id.lowercased()
+        let followed = if let workspace { workspace.id.lowercased() == shown } else { shown != nil && shown != left?.lowercased() }
+        if followed { return }
+        brands.move(to: workspace)
+        credits = nil
+        projectsPath = []
+        newBrandRequests += 1
+    }
+
+    /// The person may have switched on the website or on another device while the app was open.
+    func followWorkspace(using backend: EmbelBackend?) async {
+        guard let backend, brands.status != .loading, let id = try? await backend.currentWorkspaceId() else { return }
+        await follow(id, using: backend)
+    }
+
+    /// Reads everything again when the person is in another workspace than the one on screen, or when it
+    /// couldn't be read before.
+    func follow(_ workspaceId: String, using backend: EmbelBackend?) async {
+        guard brands.status == .failed || brands.workspace.map({ $0.id.lowercased() != workspaceId.lowercased() }) == true
+        else { return }
+        // Its own task: leaving the section meanwhile would leave the brands half read.
+        await Task { await reload(using: backend) }.value
     }
 
     /// Returns from a file's page to the Library's list.

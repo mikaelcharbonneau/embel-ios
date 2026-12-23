@@ -67,6 +67,8 @@ struct StyleImageView: View {
     var contentMode: ContentMode = .fill
     @Environment(AppModel.self) private var app
     @State private var image: PlatformImage?
+    /// The picture `image` shows.
+    @State private var shown: BoardPicture.Preview?
     @State private var failed = false
 
     var body: some View {
@@ -86,11 +88,13 @@ struct StyleImageView: View {
             }
             .clipped()
             .accessibilityHidden(true)
-            .task(id: preview) {
-                guard let preview else { return }
+            // A picture that couldn't be read is tried again on the next visit.
+            .visitTask(id: preview) {
+                guard let preview, preview != shown else { return }
                 let loaded = await StyleImages.shared.image(for: preview, api: app.backend?.webAPI)
                 if Task.isCancelled { return }
                 image = loaded
+                shown = loaded == nil ? nil : preview
                 failed = loaded == nil
             }
     }

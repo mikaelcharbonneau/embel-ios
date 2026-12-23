@@ -10,6 +10,8 @@ final class LibraryModel {
 
     private(set) var status: Status = .loading
     private(set) var items: [LibraryItem] = []
+    /// The files on screen couldn't be read again, so newer ones may be missing.
+    private(set) var refreshFailed = false
     private(set) var loadingMore = false
     private(set) var loadMoreFailed = false
     private(set) var tab: LibraryTab = .inYourBrands
@@ -22,28 +24,56 @@ final class LibraryModel {
     static let formats = ["png", "jpeg", "webp", "svg", "pdf", "zip", "json", "other"]
 
     var filtered: Bool { projectId != nil || format != nil }
-    @ObservationIgnored private var next: LibraryCursor?
+    /// Whether every file of the brands on screen is listed, so that each can be named by its number
+    /// ("Logo concept 3"), as on the website. "In your brands" leaves files out, as a file type does.
+    var numbered: Bool { tab == .everythingMade && !hasMore && format == nil }
+    private var next: LibraryCursor?
     @ObservationIgnored private var generation = 0
+    /// Counts the changes of the list, so a page asked for before one isn't added after it.
+    @ObservationIgnored private var changes = 0
+
+    /// The most files the server sends at a time (`ASSET_LIBRARY_MAX_PAGE_SIZE` in the web app).
+    private static let largestPage = 100
 
     var hasMore: Bool { next != nil }
 
-    /// Reads the first page of the current view. What is on screen stays until the new page arrives.
+    /// Reads the current view again from its start, through the oldest file already listed, so the
+    /// place in a long list is kept (`readAssetLibraryWindow` in the web app). New files show as soon
+    /// as they arrive; the rest of the list stays until all of it was read, and when it can't be.
     func reload(using api: EmbelWebAPI?) async {
         guard let api else { return }
         generation += 1
         let mine = generation
-        if items.isEmpty { status = .loading }
+        if status == .failed { status = .loading }
+        let limit = items.isEmpty ? nil : Self.largestPage
+        var cursor: LibraryCursor?
         do {
-            let page = try await api.library(tab: tab, projectId: projectId, format: format, after: nil)
-            guard mine == generation else { return }
-            items = page.items
-            next = page.nextCursor
-            loadMoreFailed = false
+            var files: [LibraryItem] = []
+            // New files push the old ones onto later pages. Ten pages more than before is room for
+            // them, and an end to the reading whatever the server answers.
+            for _ in 0..<(items.count / Self.largestPage + 10) {
+                let page = try await api.library(
+                    tab: tab, projectId: projectId, format: format, after: cursor, limit: limit
+                )
+                guard mine == generation else { return }
+                if cursor == nil, Self.meets(page.items, items) { items = Self.joined(page.items, items) }
+                files = Self.joined(files, page.items)
+                cursor = page.nextCursor
+                guard let cursor, let oldest = items.last, !cursor.reaches(oldest) else { break }
+            }
+            list(files, next: cursor)
             status = .loaded
+            refreshFailed = false
         } catch {
             guard mine == generation, !(error is CancellationError) else { return }
-            items = []
-            status = .failed
+            if projectId != nil, cursor == nil, error as? WebAPIError == .refused("not_found") {
+                // The brand isn't in this workspace anymore: every brand's files instead.
+                await show(projectId: .some(nil), using: api)
+            } else if items.isEmpty {
+                status = .failed
+            } else {
+                refreshFailed = true
+            }
         }
     }
 
@@ -58,27 +88,47 @@ final class LibraryModel {
         self.tab = newTab
         self.projectId = newProject
         self.format = newFormat
-        items = []
-        next = nil
+        list([], next: nil)
+        status = .loading
         await reload(using: api)
     }
 
     func loadMore(using api: EmbelWebAPI?) async {
         guard let api, let cursor = next, !loadingMore else { return }
-        let mine = generation
+        let mine = changes
         loadingMore = true
         loadMoreFailed = false
-        defer { loadingMore = false }
         do {
             let page = try await api.library(tab: tab, projectId: projectId, format: format, after: cursor)
-            guard mine == generation else { return }
-            let known = Set(items.map(\.id))
-            items.append(contentsOf: page.items.filter { !known.contains($0.id) })
-            next = page.nextCursor
+            // The list was read again meanwhile: this page may not be the one that follows it now.
+            guard mine == changes else { return }
+            list(Self.joined(items, page.items), next: page.nextCursor)
         } catch {
-            guard mine == generation else { return }
-            loadMoreFailed = true
+            guard mine == changes else { return }
+            loadingMore = false
+            // Scrolling away from the end stops the reading. That is no failure.
+            loadMoreFailed = !(error is CancellationError)
         }
+    }
+
+    private func list(_ files: [LibraryItem], next: LibraryCursor?) {
+        items = files
+        self.next = next
+        loadingMore = false
+        loadMoreFailed = false
+        changes += 1
+    }
+
+    /// Whether a page holds a file of the list, so that nothing is missing between the two.
+    private static func meets(_ page: [LibraryItem], _ files: [LibraryItem]) -> Bool {
+        let known = Set(files.map(\.id))
+        return page.contains { known.contains($0.id) }
+    }
+
+    /// The files with a page's added, each listed once.
+    private static func joined(_ files: [LibraryItem], _ page: [LibraryItem]) -> [LibraryItem] {
+        let known = Set(files.map(\.id))
+        return files + page.filter { !known.contains($0.id) }
     }
 }
 

@@ -337,6 +337,54 @@ struct EmbelErrorMessage: View {
     }
 }
 
+extension View {
+    /// Says over a scrolling list that it couldn't be read again, with a way to try. It is pinned at the
+    /// bottom: seen from anywhere in the list, and nothing moves under the finger when it comes or goes.
+    func refreshNotice(_ text: String, shown: Bool, retry: @escaping @MainActor () async -> Void) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if shown { RefreshNotice(text: text, retry: retry) }
+        }
+    }
+}
+
+private struct RefreshNotice: View {
+    let text: String
+    let retry: @MainActor () async -> Void
+    @State private var trying = false
+
+    var body: some View {
+        HStack(spacing: Tokens.Space.s3) {
+            Text(text)
+                .font(.embelSmall)
+                .foregroundStyle(Tokens.Palette.textDanger)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                Task {
+                    trying = true
+                    await retry()
+                    trying = false
+                }
+            } label: {
+                BusyLabel(busy: trying) { Text("Try again").underline() }
+                    .font(.embelLabel)
+                    .foregroundStyle(Tokens.Palette.text)
+                    .frame(minHeight: Tokens.Size.control)
+            }
+            .disabled(trying)
+        }
+        .padding(.horizontal, Tokens.Space.s4)
+        .background(
+            Tokens.Palette.bgDangerSoft,
+            in: RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
+        )
+        .padding(.horizontal, Tokens.Space.s4)
+        .padding(.vertical, Tokens.Space.s2)
+        .background(Tokens.Palette.bgCanvas)
+        // VoiceOver reads it last, after the whole list, so it is said when it comes.
+        .onAppear { AccessibilityNotification.Announcement(text).post() }
+    }
+}
+
 /// A neutral inline message (`.inline-message`): a bordered box for information, not an error.
 struct EmbelNotice: View {
     let text: String
