@@ -10,6 +10,8 @@ struct ApplePlan: Equatable, Sendable {
     let workspaceId: String?
     /// Apple charges for it, or is trying to.
     let running: Bool
+    /// "pro" or "studio"; nil for one this version of the app doesn't know.
+    let current: String?
     /// The plan it renews as; nil when it won't renew.
     var next: String?
 
@@ -135,6 +137,8 @@ final class PlansModel {
     @ObservationIgnored private var readings = 0
     /// The page went away after the last button.
     @ObservationIgnored private var closed = false
+    /// The server recorded this Apple account's plan at the last button.
+    @ObservationIgnored private var recorded = false
 
     var isOwner: Bool { workspace?.isOwner == true }
     var busy: Bool { buying != nil || restoring }
@@ -159,25 +163,31 @@ final class PlansModel {
         "Your Apple account pays for a plan for this workspace that Embel can’t use. Cancel it in \(Platform.subscriptionSettingsShort) and ask for a refund at \(AppleTransactionFailure.refunds)."
     }
 
-    /// This Apple account's plan, when it is the one the workspace has. The App Store knows at once what
-    /// the person changed there; the server hears of it later.
+    /// This Apple account's plan, when it is the one the workspace has.
     private var own: ApplePlan? {
         guard case .plan(let plan) = account, plan.originalId == billing?.subscription?.appleOriginalTransactionId
         else { return nil }
         return plan
     }
 
+    /// The same, to say what comes next. The App Store knows at once what the person changed there, and the
+    /// server hears of it later; but after a purchase the App Store can be late, and still tell the old plan.
+    private var upToDate: ApplePlan? {
+        guard let own, own.running, own.current == billing?.subscription?.planId else { return nil }
+        return own
+    }
+
     /// The other plan that starts when the current month ends, if one was chosen.
     var nextPlan: String? {
         guard let subscription = billing?.subscription else { return nil }
-        guard let own else { return subscription.pendingPlanId }
-        return own.next == subscription.planId ? nil : own.next
+        guard let upToDate else { return subscription.pendingPlanId }
+        return upToDate.next == subscription.planId ? nil : upToDate.next
     }
 
     /// Whether the plan stops when the current month ends.
     var ending: Bool {
         guard let subscription = billing?.subscription else { return false }
-        return own.map { $0.next == nil } ?? subscription.cancelAtPeriodEnd
+        return upToDate.map { $0.next == nil } ?? subscription.cancelAtPeriodEnd
     }
 
     /// Whether the plan is for sale here: a paid one, other than the current plan and the next one.
@@ -206,7 +216,8 @@ final class PlansModel {
             if billing != nil, message == nil { message = .problem(Self.staleProblem) }
         }
         // The App Store can take its time, so the page doesn't wait for it. Without an answer the page
-        // goes by what it knows; buying asks again.
+        // goes by what it knows; buying asks again. What was just recorded is known better already.
+        if staying, recorded { return }
         do {
             let plan = try await store.applePlan()
             if mine == readings { heard(plan) }
@@ -221,6 +232,7 @@ final class PlansModel {
         buying = plan
         message = nil
         closed = false
+        recorded = false
         defer { buying = nil }
         // What the person agreed to is what the page showed: from another plan it is another step.
         let shown = billing?.currentPlanId
@@ -289,6 +301,7 @@ final class PlansModel {
         readings += 1
         restoring = true
         message = nil
+        recorded = false
         defer { restoring = false }
         do {
             guard let restored = try await store.restore(workspaceId: workspace.id) else {
@@ -364,8 +377,12 @@ final class PlansModel {
 
     /// The server has just recorded this Apple account's plan. The App Store can be late with it.
     private func know(_ billing: BillingSummary, renewsAs next: String?) {
-        guard let workspace, let paying = billing.subscription?.appleOriginalTransactionId else { return }
-        account = .plan(ApplePlan(originalId: paying, workspaceId: workspace.id, running: true, next: next))
+        guard let workspace, let subscription = billing.subscription, let paying = subscription.appleOriginalTransactionId
+        else { return }
+        recorded = true
+        account = .plan(ApplePlan(
+            originalId: paying, workspaceId: workspace.id, running: true, current: subscription.planId, next: next
+        ))
     }
 
     private static let staleProblem = "Your plan couldn’t be refreshed. Check your connection, then open Plans again."

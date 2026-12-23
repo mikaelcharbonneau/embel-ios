@@ -134,7 +134,8 @@ final class Purchases: PlanStore {
         }
         guard let last else { return nil }
         var running = last.revocationDate == nil && !Self.isOver(last)
-        var next = PlanProducts.planId(for: last.productID)
+        let current = PlanProducts.planId(for: last.productID)
+        var next = current
         if let status {
             running = [.subscribed, .inGracePeriod, .inBillingRetryPeriod].contains(status.state)
             if case .verified(let renewal) = status.renewalInfo {
@@ -144,7 +145,8 @@ final class Purchases: PlanStore {
         var token = last.appAccountToken
         if token == nil { token = await Self.lastToken(of: last.originalID) }
         return ApplePlan(
-            originalId: String(last.originalID), workspaceId: token?.uuidString.lowercased(), running: running, next: next
+            originalId: String(last.originalID), workspaceId: token?.uuidString.lowercased(),
+            running: running, current: current, next: next
         )
     }
 

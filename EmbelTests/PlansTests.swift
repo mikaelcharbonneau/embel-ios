@@ -30,7 +30,11 @@ private final class FakeStore: PlanStore {
 private extension ApplePlan {
     /// Plan "100", bought for Harbor unless said otherwise.
     static func pro(for workspaceId: String? = "W1", running: Bool = true, next: String? = "pro") -> ApplePlan {
-        ApplePlan(originalId: "100", workspaceId: workspaceId, running: running, next: next)
+        ApplePlan(originalId: "100", workspaceId: workspaceId, running: running, current: "pro", next: next)
+    }
+
+    static func studio(running: Bool = true, next: String? = "studio") -> ApplePlan {
+        ApplePlan(originalId: "100", workspaceId: "W1", running: running, current: "studio", next: next)
     }
 }
 
@@ -149,7 +153,7 @@ struct PlansTests {
     ] as [(String, String?)])
     func alreadyThere(current: String, next: String?) async {
         let (_, api) = await opened(then: Answer.workspaces(), Answer.billing(current, store: "apple", original: "100", next: next))
-        store.plan = .success(.pro(next: next ?? current))
+        store.plan = .success(current == "pro" ? .pro() : .studio(next: next ?? "studio"))
         let bought = await model.buy("pro", using: api, from: store)
         #expect(!bought)
         #expect(store.bought.isEmpty)
@@ -269,9 +273,9 @@ struct PlansTests {
     @Test("Switching to the smaller plan says when it starts, not that the larger one was bought")
     func smallerPlan() async throws {
         let studio = Answer.billing("studio", store: "apple", original: "100")
-        let server = StubServer(Answer.workspaces(), studio, Answer.workspaces(), studio)
+        let server = StubServer(Answer.workspaces(), studio, Answer.workspaces(), studio, Answer.workspaces(), studio)
         let api = server.api()
-        store.plan = .success(.pro(next: "studio"))
+        store.plan = .success(.studio())
         await model.load(using: api, from: store)
         store.outcome = .success(.recorded(try Answer.summary("studio")))
         let bought = await model.buy("pro", using: api, from: store)
@@ -279,6 +283,28 @@ struct PlansTests {
         #expect(model.message == .notice("Done. This workspace moves to Pro when the current month ends."))
         #expect(model.nextPlan == "pro")
         #expect(!model.sells("pro"))
+
+        // The page reads again at once, and the App Store may not know yet.
+        await model.load(using: api, from: store, staying: true)
+        #expect(model.nextPlan == "pro")
+    }
+
+    @Test("Just after a switch to the larger plan the page doesn't go back to the smaller one, though the App Store still tells it")
+    func largerPlan() async throws {
+        let pro = Answer.billing("pro", store: "apple", original: "100"), studio = Answer.billing("studio", store: "apple", original: "100")
+        let server = StubServer(Answer.workspaces(), pro, Answer.workspaces(), pro, Answer.workspaces(), studio, Answer.workspaces(), studio)
+        let api = server.api()
+        store.plan = .success(.pro())
+        await model.load(using: api, from: store)
+        store.outcome = .success(.recorded(try Answer.summary("studio")))
+        let bought = await model.buy("studio", using: api, from: store)
+        #expect(bought)
+        for staying in [true, false] {
+            await model.load(using: api, from: store, staying: staying)
+            #expect(model.nextPlan == nil)
+            #expect(!model.ending)
+            #expect(model.sells("pro"))
+        }
     }
 
     struct Coming: Sendable, CustomTestStringConvertible {
@@ -286,6 +312,7 @@ struct PlansTests {
         var billing = Answer.billing("studio", store: "apple", original: "100")
         /// What the App Store says the plan renews as; nil when it won't.
         let renewsAs: String?
+        var running = true
         let next: String?
         let ending: Bool
         var testDescription: String { name }
@@ -299,6 +326,7 @@ struct PlansTests {
                renewsAs: "studio", next: nil, ending: false),
         Coming(name: "a switch taken back", billing: Answer.billing("studio", store: "apple", original: "100", next: "pro"),
                renewsAs: "studio", next: nil, ending: false),
+        Coming(name: "bought again, and the App Store still tells of the ended one", renewsAs: nil, running: false, next: nil, ending: false),
         // Another account's plan says nothing about this workspace.
         Coming(name: "another Apple account pays", billing: Answer.billing("studio", store: "apple", original: "200", next: "pro"),
                renewsAs: nil, next: "pro", ending: false),
@@ -306,7 +334,7 @@ struct PlansTests {
                renewsAs: "pro", next: nil, ending: true),
     ])
     func coming(_ coming: Coming) async {
-        store.plan = .success(.pro(next: coming.renewsAs))
+        store.plan = .success(.studio(running: coming.running, next: coming.renewsAs))
         await model.load(using: StubServer(Answer.workspaces(), coming.billing).api(), from: store)
         #expect(model.nextPlan == coming.next)
         #expect(model.ending == coming.ending)
