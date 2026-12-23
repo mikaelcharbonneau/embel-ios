@@ -11,7 +11,14 @@ struct ApplePlan: Equatable, Sendable {
     /// Apple charges for it, or is trying to; also one that was cancelled, until its last month ends.
     let running: Bool
 
-    func isFor(_ workspace: WorkspaceSummary) -> Bool { workspaceId?.lowercased() == workspace.id.lowercased() }
+    init(originalId: String, workspaceId: String?, running: Bool) {
+        self.originalId = originalId
+        // Apple writes ids in capitals, the server doesn't.
+        self.workspaceId = workspaceId?.lowercased()
+        self.running = running
+    }
+
+    func isFor(_ workspace: WorkspaceSummary) -> Bool { workspaceId == workspace.id.lowercased() }
 }
 
 /// What is known of this Apple account.
@@ -158,10 +165,18 @@ final class PlansModel {
     var obstacleNote: String? {
         guard let obstacle else { return nil }
         guard message == nil || !(explained || obstacle == .notAddedYet) else { return nil }
+        if paysAsMember {
+            return "Someone else owns this workspace now, and your Apple account still pays for its plan."
+                + (ending ? "" : " To stop paying, cancel it under Manage subscription.")
+        }
         guard obstacle == .notAddedYet else { return obstacle.message }
         // The server may have refused it for good: then only Apple can end it.
         return obstacle.message + " If that doesn’t help, cancel it in \(Platform.subscriptionSettingsShort) and ask for a refund at \(AppleTransactionFailure.refunds)."
     }
+
+    /// Whether this Apple account pays for the plan of a workspace that was handed to someone else. Only it
+    /// can stop that.
+    var paysAsMember: Bool { !isOwner && own?.running == true }
 
     /// Whether this Apple account pays for a plan of this workspace that Embel doesn't use: the workspace
     /// pays another way, or became someone else's, while the purchase was under way.
@@ -230,8 +245,12 @@ final class PlansModel {
         // The App Store can take its time, so the page doesn't wait for it. Without an answer the page
         // goes by what it knows; buying asks again.
         do {
-            let plan = try await store.applePlan()
-            if mine == readings { heard(plan) }
+            let plan = try await store.applePlan(), before = account
+            guard mine == readings else { return }
+            heard(plan)
+            // What was said may be about the Apple account that was signed in before, or about a purchase
+            // that has been approved since.
+            if !staying, account != before { message = nil }
         } catch {}
     }
 
@@ -272,7 +291,7 @@ final class PlansModel {
         }
         guard forSale else {
             message = .problem((obstacle?.message ?? "This workspace’s plan has changed.") + " Nothing was charged.")
-            explained = true
+            explained = obstacle != nil
             return false
         }
         // Apple's sheet would come up over another screen, and nothing would say what came of it.
@@ -282,13 +301,16 @@ final class PlansModel {
             case .recorded(let now):
                 guard show(now) else { return false }
                 renewsAs = plan
-                // For a smaller plan Apple waits until the month that is paid for ends.
-                message = .notice(now.billing.currentPlanId == plan
-                    ? "Thank you. This workspace’s \(now.billing.planName) plan is active."
-                    : "Done. This workspace moves to \(BillingSummary.name(of: plan)) when the current month ends.")
+                if now.billing.currentPlanId == plan {
+                    message = .notice("Thank you. This workspace’s \(now.billing.planName) plan is active.")
+                } else {
+                    // For a smaller plan Apple waits until the month that is paid for ends.
+                    let start = overdue ? "once the last payment goes through" : "when the current month ends"
+                    message = .notice("Done. This workspace moves to \(BillingSummary.name(of: plan)) \(start).")
+                }
                 return true
             case .pending:
-                message = .notice(Self.waitingNotice)
+                message = .notice("Waiting for approval. Your plan starts once it’s approved.")
             case .cancelled:
                 break
             }
@@ -382,10 +404,7 @@ final class PlansModel {
     @discardableResult
     private func heard(_ plan: ApplePlan?) -> Bool {
         if plan == nil, own != nil { return false }
-        let before = account
         account = plan.map(AppleAccount.plan) ?? .noPlan
-        // Approved: the page shows what came of it.
-        if message == .notice(Self.waitingNotice), account != before { message = nil }
         return true
     }
 
@@ -405,7 +424,6 @@ final class PlansModel {
     private static let silentProblem = "The App Store couldn’t say which plan your Apple account has, so nothing was charged. Check your connection and that you’re signed in to the App Store, then try again."
     /// Problems that are over once the plan could be read again.
     private static let passingProblems = [staleProblem, uncheckedProblem, silentProblem]
-    private static let waitingNotice = "Waiting for approval. Your plan starts once it’s approved."
 
     #if DEBUG
     /// Debug builds only: no account, so a made-up Free workspace, as on the other screens.

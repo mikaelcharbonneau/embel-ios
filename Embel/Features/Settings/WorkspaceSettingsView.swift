@@ -70,7 +70,8 @@ struct WorkspaceSettingsView: View {
             }
         }
         .disabled(busy)
-        .visitTask { await load() }
+        // Also after the Plans sheet of iPad and Mac, which leaves this page on screen behind it.
+        .visitTask(id: shell.plansOpen) { await load() }
         .alert("New workspace", isPresented: $creating) {
             TextField("Workspace name", text: $newName)
             Button("Cancel", role: .cancel) {}
@@ -360,15 +361,15 @@ struct WorkspaceSettingsView: View {
         case .turnOffLink: "Nobody can join with it anymore. People who already joined stay."
         case .transfer:
             "They take over billing, members and deleting the workspace. You stay a member."
-                + (paidThroughApple ? " Its plan is paid through Apple, which goes on charging the Apple account that bought it until it’s cancelled there." : "")
+                + (paidThroughApple ? " Apple goes on charging a plan paid through Apple to the account that bought it, until it’s cancelled there." : "")
         case .delete:
             "Its brands, files, credits and plan are deleted for everyone. This can’t be undone."
-                + (paidThroughApple ? " A plan paid through Apple isn’t cancelled by this. Cancel it first in \(Platform.subscriptionSettings)." : "")
+                + (paidThroughApple ? " A plan paid through Apple isn’t cancelled by this. If you bought it, cancel it first in \(Platform.subscriptionSettings)." : "")
         }
     }
 
-    /// Apple's plans are only cancelled by the person who pays.
-    private var paidThroughApple: Bool { billing?.store == "apple" }
+    /// Apple's plans are only cancelled by the person who pays. While the plan isn't known, it may be one.
+    private var paidThroughApple: Bool { billing.map { $0.store == "apple" } ?? true }
 
     private func confirmAction(_ item: Confirm) -> String {
         switch item.action {

@@ -215,8 +215,11 @@ struct PlansView: View {
                     : "If \(billing.planName) is cancelled, this workspace returns to Free when the month paid for ends.")
             }
         } else if plan == model.nextPlan {
-            SettingsNote(text: "Starts on \(SettingsDates.renewalDay(subscription?.currentPeriodEnd ?? billing.periodEnd)).")
-        } else if store == "apple", plan == current, model.obstacle == nil {
+            // Apple's month is over by then. Stripe has moved on to the next one, so its day is still ahead.
+            SettingsNote(text: model.overdue && store == "apple"
+                ? "Starts once the last payment goes through."
+                : "Starts on \(SettingsDates.renewalDay(subscription?.currentPeriodEnd ?? billing.periodEnd)).")
+        } else if store == "apple", plan == current, model.obstacle == nil || model.paysAsMember {
             Button("Manage subscription") {
                 model.clearMessage()
                 managing = true

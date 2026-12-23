@@ -138,7 +138,7 @@ final class Purchases: PlanStore {
         guard let last else { return nil }
         var token = last.appAccountToken
         if token == nil { token = await Self.lastToken(of: last.originalID) }
-        return ApplePlan(originalId: String(last.originalID), workspaceId: token?.uuidString.lowercased(), running: running)
+        return ApplePlan(originalId: String(last.originalID), workspaceId: token?.uuidString, running: running)
     }
 
     /// A purchase of this Apple account, not one a family member shares with it.
@@ -168,12 +168,13 @@ final class Purchases: PlanStore {
         switch try await product.purchase(options: [.appAccountToken(token)]) {
         case .success(let result):
             guard case .verified(let transaction) = result else { throw PurchaseError.unverified }
-            let billing = if let known = try await known(transaction, in: workspaceId) {
-                known
-            } else {
-                try await record(transaction, jws: result.jwsRepresentation, workspaceId: workspaceId)
+            let now = try await take(transaction, jws: result.jwsRepresentation, workspaceId: workspaceId)
+            // Developers report an old or refunded month instead of a new one, without a charge
+            // (developer.apple.com/forums/thread/723126). The server tells which it is: its clock is right.
+            if Self.isOver(transaction) || transaction.revocationDate != nil, !Self.has(now.billing, transaction) {
+                throw PurchaseError.notOnSale
             }
-            return .recorded(Recorded(workspaceId: workspaceId, originalId: String(transaction.originalID), billing: billing))
+            return .recorded(now)
         case .pending:
             return .pending
         case .userCancelled:
@@ -197,16 +198,12 @@ final class Purchases: PlanStore {
                 firstFailure = firstFailure ?? PurchaseError.paymentOverdue
                 continue
             }
-            let target = transaction.appAccountToken?.uuidString.lowercased() ?? workspaceId
-            let waiting = unrecorded.contains(transaction.id)
+            var token = transaction.appAccountToken
+            if token == nil { token = await Self.lastToken(of: transaction.originalID) }
+            let target = token?.uuidString.lowercased() ?? workspaceId
             do {
-                latest = Recorded(
-                    workspaceId: target, originalId: String(transaction.originalID),
-                    billing: try await record(transaction, jws: result.jwsRepresentation, workspaceId: target)
-                )
+                latest = try await take(transaction, jws: result.jwsRepresentation, workspaceId: target)
             } catch {
-                // A plan the server took long ago waits for nothing, and wouldn't be sent again by itself.
-                if !waiting { unrecorded.remove(transaction.id) }
                 Log.purchases.error("A restored purchase was not recorded: \(Log.summary(of: error), privacy: .public)")
                 firstFailure = firstFailure ?? error
             }
@@ -218,6 +215,7 @@ final class Purchases: PlanStore {
 
     /// Whether Apple is trying again to take a payment. It lists no plan then, though the plan isn't over.
     private func retriesPayment() async -> Bool {
+        await loadProducts()
         let statuses = try? await products.values.first?.subscription?.status
         return statuses?.contains { $0.state == .inBillingRetryPeriod } == true
     }
@@ -225,21 +223,48 @@ final class Purchases: PlanStore {
     /// Sends again what the server hasn't recorded. StoreKit hands it over by itself only when the app
     /// starts, which on an iPad or a Mac can be days away.
     func sendUnrecorded() async {
-        guard !unrecorded.isEmpty else { return }
-        for await result in Transaction.unfinished { await handle(result) }
+        let waiting = unrecorded
+        guard !waiting.isEmpty else { return }
+        var listed: Set<UInt64> = []
+        for await result in Transaction.unfinished {
+            listed.insert(result.unsafePayloadValue.id)
+            await handle(result)
+        }
+        // The rest was finished long ago: a month that Apple handed back for a switch, or that was sent to
+        // be restored. The server has it, so nothing is left to send.
+        if !Task.isCancelled { unrecorded.subtract(waiting.subtracting(listed)) }
     }
 
-    /// For a smaller plan Apple hands back the month it has charged for already. While a payment is late that
-    /// month is over, and the server would take it for the end of the plan. So it isn't sent when the
-    /// workspace has the plan: this is what it has then, and nil for any other transaction.
-    private func known(_ transaction: Transaction, in workspaceId: String) async throws -> BillingSummary? {
-        guard Self.isOver(transaction) else { return nil }
-        guard let api, let billing = try? await api.billing(of: workspaceId) else {
-            throw AppleTransactionFailure(status: nil, code: nil)
+    /// Sends a transaction to the server, unless the workspace has its plan already and the server couldn't
+    /// use this one:
+    /// - For a smaller plan Apple hands back the month it has charged for. While a payment is late that month
+    ///   is over, and the server would take it for the end of the plan.
+    /// - A plan bought again in Apple's settings can name no workspace, and the server refuses that.
+    private func take(_ transaction: Transaction, jws: String, workspaceId: String) async throws -> Recorded {
+        func recorded(_ billing: BillingSummary) -> Recorded {
+            Recorded(workspaceId: workspaceId, originalId: String(transaction.originalID), billing: billing)
         }
-        guard billing.subscription?.appleOriginalTransactionId == String(transaction.originalID) else { return nil }
-        await transaction.finish()
-        return billing
+        if Self.isOver(transaction) || transaction.appAccountToken == nil {
+            guard let api else { throw AppleTransactionFailure(status: nil, code: nil) }
+            let billing: BillingSummary
+            do {
+                billing = try await api.billing(of: workspaceId)
+            } catch WebAPIError.refused("workspace_unavailable") {
+                throw AppleTransactionFailure(status: 409, code: "workspace_unavailable")
+            } catch {
+                throw AppleTransactionFailure(status: nil, code: nil)
+            }
+            if Self.has(billing, transaction) {
+                await transaction.finish()
+                return recorded(billing)
+            }
+        }
+        return recorded(try await record(transaction, jws: jws, workspaceId: workspaceId))
+    }
+
+    /// Whether this transaction's plan is the one a workspace has.
+    private static func has(_ billing: BillingSummary, _ transaction: Transaction) -> Bool {
+        billing.subscription?.appleOriginalTransactionId == String(transaction.originalID)
     }
 
     private func record(_ transaction: Transaction, jws: String, workspaceId: String) async throws -> BillingSummary {
