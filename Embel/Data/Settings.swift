@@ -118,7 +118,7 @@ struct TransferCandidate: Decodable, Hashable, Identifiable {
 // MARK: Plan and usage
 
 struct BillingSummary: Decodable {
-    struct Subscription: Decodable {
+    struct Subscription: Decodable, Equatable {
         let planId: String
         let status: String
         let cancelAtPeriodEnd: Bool

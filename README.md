@@ -41,8 +41,10 @@ backend, and nothing in the backend was changed for it.
   charges before Embel hears of a purchase, so the app asks the server and the App Store first
   (`PlansModel.buy`). It buys nothing when the workspace already pays somewhere else, when another Apple
   account pays for it, when this Apple account's plan is another workspace's (the server keeps it there,
-  also after it ended), or when it can't find out. If Apple charges for a plan that Embel can't use all the
-  same (a late approval, a plan started on the website meanwhile), Plans says how to get the money back.
+  also after it ended), or when either doesn't answer. If Apple charges for a plan that Embel can't use all
+  the same (a late approval, a plan started on the website meanwhile), Plans says how to get the money back.
+  Not covered: while nobody is signed in to the App Store it answers "no plan", and asks for the sign-in only
+  when it charges.
 - **Sign out** from the Menu.
 - **iPad**: the same app with a sidebar instead of tabs, in landscape, portrait and narrow windows (see "iPad" below).
 - **Mac**: the same app as a native Mac app, with the iPad's sidebar in a window, a menu bar and

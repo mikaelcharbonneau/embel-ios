@@ -32,15 +32,16 @@ enum PlanProducts {
 @Observable
 final class Purchases: PlanStore {
     enum Outcome {
-        case recorded(BillingSummary)
+        case recorded(Recorded)
         /// Ask to Buy and other approvals: the plan starts once approved.
         case pending
         case cancelled
     }
 
-    /// A plan the server recorded again, and the workspace it is for.
-    struct Restored {
+    /// A plan the server recorded: the workspace it is for, with what that one has now.
+    struct Recorded {
         let workspaceId: String
+        let originalId: String
         let billing: BillingSummary
     }
 
@@ -117,11 +118,12 @@ final class Purchases: PlanStore {
         await loadProducts()
         guard let subscription = products.values.first?.subscription else { throw PurchaseError.notOnSale }
         var last: Transaction?
-        var status: Product.SubscriptionInfo.Status?
-        for one in try await subscription.status {
-            let transaction = try Self.own(one.transaction)
-            guard let transaction, transaction.purchaseDate > last?.purchaseDate ?? .distantPast else { continue }
-            (last, status) = (transaction, one)
+        var running = false
+        for status in try await subscription.status {
+            guard let transaction = try Self.own(status.transaction),
+                  transaction.purchaseDate > last?.purchaseDate ?? .distantPast else { continue }
+            last = transaction
+            running = [.subscribed, .inGracePeriod, .inBillingRetryPeriod].contains(status.state)
         }
         if last == nil {
             // Developers report no status at all for people who have a plan, while their last purchase is
@@ -130,24 +132,13 @@ final class Purchases: PlanStore {
                 guard let result = await Transaction.latest(for: product), let transaction = try Self.own(result),
                       transaction.purchaseDate > last?.purchaseDate ?? .distantPast else { continue }
                 last = transaction
+                running = transaction.revocationDate == nil && !Self.isOver(transaction)
             }
         }
         guard let last else { return nil }
-        var running = last.revocationDate == nil && !Self.isOver(last)
-        let current = PlanProducts.planId(for: last.productID)
-        var next = current
-        if let status {
-            running = [.subscribed, .inGracePeriod, .inBillingRetryPeriod].contains(status.state)
-            if case .verified(let renewal) = status.renewalInfo {
-                next = renewal.willAutoRenew ? renewal.autoRenewPreference.flatMap(PlanProducts.planId(for:)) : nil
-            }
-        }
         var token = last.appAccountToken
         if token == nil { token = await Self.lastToken(of: last.originalID) }
-        return ApplePlan(
-            originalId: String(last.originalID), workspaceId: token?.uuidString.lowercased(),
-            running: running, current: current, next: next
-        )
+        return ApplePlan(originalId: String(last.originalID), workspaceId: token?.uuidString.lowercased(), running: running)
     }
 
     /// A purchase of this Apple account, not one a family member shares with it.
@@ -177,7 +168,12 @@ final class Purchases: PlanStore {
         switch try await product.purchase(options: [.appAccountToken(token)]) {
         case .success(let result):
             guard case .verified(let transaction) = result else { throw PurchaseError.unverified }
-            return .recorded(try await record(transaction, jws: result.jwsRepresentation, workspaceId: workspaceId))
+            let billing = if let known = try await known(transaction, in: workspaceId) {
+                known
+            } else {
+                try await record(transaction, jws: result.jwsRepresentation, workspaceId: workspaceId)
+            }
+            return .recorded(Recorded(workspaceId: workspaceId, originalId: String(transaction.originalID), billing: billing))
         case .pending:
             return .pending
         case .userCancelled:
@@ -188,31 +184,42 @@ final class Purchases: PlanStore {
     }
 
     /// Restore purchases: syncs with the App Store, then sends every current plan to the server.
-    func restore(workspaceId: String) async throws -> Restored? {
-        try await AppStore.sync()
-        var latest: Restored?
+    func restore(workspaceId: String) async throws -> Recorded? {
+        var latest: Recorded?
         var firstFailure: Error?
+        // Without the sync (it failed, or the person closed Apple's sign-in) what this device knows counts.
+        do { try await AppStore.sync() } catch StoreKitError.userCancelled { firstFailure = CancellationError() } catch { firstFailure = error }
         for await result in Transaction.currentEntitlements {
-            guard case .verified(let transaction) = result, PlanProducts.planId(for: transaction.productID) != nil
-            else { continue }
+            guard case .verified(let transaction) = result, PlanProducts.planId(for: transaction.productID) != nil,
+                  await !Self.isFollowed(transaction) else { continue }
             // While Apple waits for a late payment, the plan goes on after its last month.
             guard !Self.isOver(transaction) else {
                 firstFailure = firstFailure ?? PurchaseError.paymentOverdue
                 continue
             }
             let target = transaction.appAccountToken?.uuidString.lowercased() ?? workspaceId
+            let waiting = unrecorded.contains(transaction.id)
             do {
-                latest = Restored(
-                    workspaceId: target,
+                latest = Recorded(
+                    workspaceId: target, originalId: String(transaction.originalID),
                     billing: try await record(transaction, jws: result.jwsRepresentation, workspaceId: target)
                 )
             } catch {
+                // A plan the server took long ago waits for nothing, and wouldn't be sent again by itself.
+                if !waiting { unrecorded.remove(transaction.id) }
                 Log.purchases.error("A restored purchase was not recorded: \(Log.summary(of: error), privacy: .public)")
                 firstFailure = firstFailure ?? error
             }
         }
         if latest == nil, let firstFailure { throw firstFailure }
+        if latest == nil, await retriesPayment() { throw PurchaseError.paymentOverdue }
         return latest
+    }
+
+    /// Whether Apple is trying again to take a payment. It lists no plan then, though the plan isn't over.
+    private func retriesPayment() async -> Bool {
+        let statuses = try? await products.values.first?.subscription?.status
+        return statuses?.contains { $0.state == .inBillingRetryPeriod } == true
     }
 
     /// Sends again what the server hasn't recorded. StoreKit hands it over by itself only when the app
@@ -220,6 +227,19 @@ final class Purchases: PlanStore {
     func sendUnrecorded() async {
         guard !unrecorded.isEmpty else { return }
         for await result in Transaction.unfinished { await handle(result) }
+    }
+
+    /// For a smaller plan Apple hands back the month it has charged for already. While a payment is late that
+    /// month is over, and the server would take it for the end of the plan. So it isn't sent when the
+    /// workspace has the plan: this is what it has then, and nil for any other transaction.
+    private func known(_ transaction: Transaction, in workspaceId: String) async throws -> BillingSummary? {
+        guard Self.isOver(transaction) else { return nil }
+        guard let api, let billing = try? await api.billing(of: workspaceId) else {
+            throw AppleTransactionFailure(status: nil, code: nil)
+        }
+        guard billing.subscription?.appleOriginalTransactionId == String(transaction.originalID) else { return nil }
+        await transaction.finish()
+        return billing
     }
 
     private func record(_ transaction: Transaction, jws: String, workspaceId: String) async throws -> BillingSummary {
@@ -246,36 +266,65 @@ final class Purchases: PlanStore {
         }
     }
 
-    /// Whether a transaction is about a month that is over, or about a plan that a larger one replaced. It
-    /// says nothing about what is paid now, and the server, which sees only that one, would take it for the
-    /// end of the plan.
-    nonisolated static func isOver(expires: Date?, upgraded: Bool, now: Date = .now) -> Bool {
-        upgraded || expires.map { $0 <= now } ?? false
+    private static func isOver(_ transaction: Transaction) -> Bool {
+        transaction.expirationDate.map { $0 <= .now } ?? false
     }
 
-    private static func isOver(_ transaction: Transaction) -> Bool {
-        isOver(expires: transaction.expirationDate, upgraded: transaction.isUpgraded)
+    /// Whether Apple has charged for a later month since, of either plan.
+    private static func isFollowed(_ transaction: Transaction) async -> Bool {
+        for product in PlanProducts.all {
+            guard case .verified(let last)? = await Transaction.latest(for: product) else { continue }
+            if last.originalID == transaction.originalID, last.purchaseDate > transaction.purchaseDate { return true }
+        }
+        return false
+    }
+
+    /// What to do with a transaction that arrived by itself.
+    enum Arrival: Equatable {
+        case send(workspaceId: String)
+        /// It names no workspace, so it can't be placed.
+        case wait
+        /// It says nothing about what is paid now.
+        case past
+    }
+
+    /// On a new device, or after some months away from the app, every renewal since arrives at once. The
+    /// server sees one at a time, and would take an older one for the end of the plan, so only the last is
+    /// sent. Apple can renew a day early: then the last two are both running.
+    /// - Parameters:
+    ///   - followed: Apple has charged for a later month since.
+    ///   - upgraded: a larger plan took its place.
+    nonisolated static func arrival(
+        expires: Date?, followed: Bool, upgraded: Bool, workspace: UUID?, now: Date = .now
+    ) -> Arrival {
+        if followed || upgraded { return .past }
+        if let expires, expires <= now { return .past }
+        return workspace.map { .send(workspaceId: $0.uuidString.lowercased()) } ?? .wait
     }
 
     /// A transaction that arrived by itself (a renewal, an approved Ask to Buy, one left unfinished).
-    /// Without a workspace token it can't be placed, so it stays for Restore purchases.
     private func handle(_ result: VerificationResult<Transaction>) async {
         guard case .verified(let transaction) = result else {
             Log.purchases.error("A transaction failed Apple's verification and was left alone")
             return
         }
-        // On a new device, or after some months away from the app, every renewal since comes at once.
-        guard !Self.isOver(transaction) else {
+        switch await Self.arrival(
+            expires: transaction.expirationDate, followed: Self.isFollowed(transaction),
+            upgraded: transaction.isUpgraded, workspace: transaction.appAccountToken
+        ) {
+        case .past:
             await transaction.finish()
             unrecorded.remove(transaction.id)
-            return
+        case .wait:
+            Log.purchases.notice("A transaction names no workspace and was left alone")
+        case .send(let workspaceId):
+            await send(transaction, jws: result.jwsRepresentation, workspaceId: workspaceId)
         }
-        guard let token = transaction.appAccountToken else {
-            Log.purchases.notice("A transaction names no workspace; it waits for Restore purchases")
-            return
-        }
+    }
+
+    private func send(_ transaction: Transaction, jws: String, workspaceId: String) async {
         do {
-            _ = try await record(transaction, jws: result.jwsRepresentation, workspaceId: token.uuidString.lowercased())
+            _ = try await record(transaction, jws: jws, workspaceId: workspaceId)
             recordings += 1
         } catch {
             // Refused for good, although Apple charged for it: Plans reads again, and says so when Apple

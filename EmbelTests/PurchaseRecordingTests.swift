@@ -81,12 +81,38 @@ struct PurchaseRecordingTests {
         }
     }
 
-    @Test("A month that is over, or a plan a larger one replaced, isn't sent: the server would take it for the plan's end", arguments: [
-        (-60.0, false, true), (0, false, true), (60, false, false), (60, true, true), (nil, false, false),
-    ] as [(Double?, Bool, Bool)])
-    func over(endsIn: Double?, upgraded: Bool, over: Bool) {
+    struct Month: Sendable, CustomTestStringConvertible {
+        let name: String
+        /// Seconds from now.
+        let endsIn: Double?
+        var followed = false
+        var upgraded = false
+        let does: Purchases.Arrival
+        var testDescription: String { name }
+    }
+
+    private static let harbor = "0f7c1a52-0000-4000-8000-00000000000a"
+
+    @Test("Only the last month is sent: the server would take an older one for the end of the plan", arguments: [
+        Month(name: "the running month", endsIn: 60, does: .send(workspaceId: harbor)),
+        Month(name: "a month that is over", endsIn: -60, does: .past),
+        Month(name: "a month that ends now", endsIn: 0, does: .past),
+        // Apple renews up to a day early.
+        Month(name: "its last hours, with the next month paid", endsIn: 60, followed: true, does: .past),
+        Month(name: "replaced by the larger plan", endsIn: 60, upgraded: true, does: .past),
+        Month(name: "without an end", endsIn: nil, does: .send(workspaceId: harbor)),
+    ])
+    func arrival(_ month: Month) {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(Purchases.isOver(expires: endsIn.map(now.addingTimeInterval), upgraded: upgraded, now: now) == over)
+        func arrival(in workspace: UUID?) -> Purchases.Arrival {
+            Purchases.arrival(
+                expires: month.endsIn.map(now.addingTimeInterval), followed: month.followed, upgraded: month.upgraded,
+                workspace: workspace, now: now
+            )
+        }
+        #expect(arrival(in: UUID(uuidString: Self.harbor)) == month.does)
+        // Without a workspace there is nowhere to send it.
+        #expect(arrival(in: nil) == (month.does == .past ? .past : .wait))
     }
 
     @Test("Each plan has one App Store product, and back")

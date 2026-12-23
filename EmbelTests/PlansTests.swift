@@ -7,7 +7,8 @@ import Testing
 private final class FakeStore: PlanStore {
     var plan: Result<ApplePlan?, any Error> = .success(nil)
     var outcome: Result<Purchases.Outcome, any Error> = .success(.cancelled)
-    var restored: Result<Purchases.Restored?, any Error> = .success(nil)
+    var restored: Result<Purchases.Recorded?, any Error> = .success(nil)
+    var unrecorded: Set<UInt64> = []
     /// What happens while the App Store is asked for the account's plan, and while its sheet is open.
     var asked: () async -> Void = {}
     var meanwhile: () async -> Void = {}
@@ -24,17 +25,13 @@ private final class FakeStore: PlanStore {
         return try outcome.get()
     }
 
-    func restore(workspaceId: String) async throws -> Purchases.Restored? { try restored.get() }
+    func restore(workspaceId: String) async throws -> Purchases.Recorded? { try restored.get() }
 }
 
 private extension ApplePlan {
-    /// Plan "100", bought for Harbor unless said otherwise.
-    static func pro(for workspaceId: String? = "W1", running: Bool = true, next: String? = "pro") -> ApplePlan {
-        ApplePlan(originalId: "100", workspaceId: workspaceId, running: running, current: "pro", next: next)
-    }
-
-    static func studio(running: Bool = true, next: String? = "studio") -> ApplePlan {
-        ApplePlan(originalId: "100", workspaceId: "W1", running: running, current: "studio", next: next)
+    /// This Apple account's plan, "100", bought for Harbor unless said otherwise.
+    static func ours(for workspaceId: String? = "W1", running: Bool = true) -> ApplePlan {
+        ApplePlan(originalId: "100", workspaceId: workspaceId, running: running)
     }
 }
 
@@ -48,11 +45,12 @@ private enum Answer {
     }
 
     static func billingText(
-        _ plan: String = "free", store: String? = nil, original: String? = nil, next: String? = nil, ending: Bool = false
+        _ plan: String = "free", store: String? = nil, original: String? = nil, next: String? = nil, ending: Bool = false,
+        status: String = "active"
     ) -> String {
         let subscription = store.map { _ in
             """
-            {"planId": "\(plan)", "status": "active", "cancelAtPeriodEnd": \(ending), "currentPeriodEnd": "2027-01-23T00:00:00Z",
+            {"planId": "\(plan)", "status": "\(status)", "cancelAtPeriodEnd": \(ending), "currentPeriodEnd": "2027-01-23T00:00:00Z",
              "pendingPlanId": \(next.map { "\"\($0)\"" } ?? "null"), "appleOriginalTransactionId": \(original.map { "\"\($0)\"" } ?? "null")}
             """
         }
@@ -63,14 +61,23 @@ private enum Answer {
     }
 
     static func billing(
-        _ plan: String = "free", store: String? = nil, original: String? = nil, next: String? = nil, ending: Bool = false
+        _ plan: String = "free", store: String? = nil, original: String? = nil, next: String? = nil, ending: Bool = false,
+        status: String = "active"
     ) -> StubServer.Reply {
-        .json(billingText(plan, store: store, original: original, next: next, ending: ending))
+        .json(billingText(plan, store: store, original: original, next: next, ending: ending, status: status))
     }
 
-    static func summary(_ plan: String, store: String? = "apple", original: String? = "100") throws -> BillingSummary {
+    /// What the server says after recording this Apple account's plan, "100", for a workspace: unless said
+    /// otherwise the workspace now has that one.
+    static func recorded(
+        _ plan: String, for workspaceId: String = "w1", store: String? = "apple", original: String? = "100", ending: Bool = false
+    ) throws -> Purchases.Recorded {
         struct Wrapped: Decodable { let billing: BillingSummary }
-        return try JSONDecoder().decode(Wrapped.self, from: Data(billingText(plan, store: store, original: original).utf8)).billing
+        let text = billingText(plan, store: store, original: original, ending: ending)
+        return Purchases.Recorded(
+            workspaceId: workspaceId, originalId: "100",
+            billing: try JSONDecoder().decode(Wrapped.self, from: Data(text.utf8)).billing
+        )
     }
 }
 
@@ -146,6 +153,17 @@ struct PlansTests {
         #expect(model.workspace?.name == "Harbor")
     }
 
+    @Test("What was said about a workspace that is gone goes too, once the page shows another one")
+    func goneWorkspace() async {
+        let gone = Answer.workspaces(current: "w2", ids: ["w2"])
+        let (_, api) = await opened(then: gone, gone, Answer.billing())
+        _ = await model.buy("pro", using: api, from: store)
+        #expect(model.message == .problem("This workspace isn’t available to you anymore. Nothing was charged."))
+        await model.load(using: api, from: store)
+        #expect(model.workspace?.name == "Night Owl")
+        #expect(model.message == nil)
+    }
+
     @Test("A plan that was bought on another device meanwhile isn't bought again", arguments: [
         ("pro", nil), ("studio", "pro"),
         // Pro would now be a switch down, which is not what was pressed.
@@ -153,7 +171,7 @@ struct PlansTests {
     ] as [(String, String?)])
     func alreadyThere(current: String, next: String?) async {
         let (_, api) = await opened(then: Answer.workspaces(), Answer.billing(current, store: "apple", original: "100", next: next))
-        store.plan = .success(current == "pro" ? .pro() : .studio(next: next ?? "studio"))
+        store.plan = .success(.ours())
         let bought = await model.buy("pro", using: api, from: store)
         #expect(!bought)
         #expect(store.bought.isEmpty)
@@ -183,7 +201,7 @@ struct PlansTests {
 
     @Test("With another App Store account the page forgets what stood in the last one's way")
     func accountSwitched() async {
-        store.plan = .success(.pro(for: "w2"))
+        store.plan = .success(.ours(for: "w2"))
         let (_, api) = await opened(then: Answer.workspaces(), Answer.billing())
         #expect(model.obstacle == .tiedToAnotherWorkspace("Night Owl", running: true))
         store.plan = .success(nil)
@@ -202,27 +220,27 @@ struct PlansTests {
 
     @Test("An Apple account pays for one workspace, and one Apple account for a workspace", arguments: [
         Account(name: "an account without a plan", plan: nil, obstacle: nil),
-        Account(name: "its plan ended here", plan: .pro(running: false), obstacle: nil),
-        Account(name: "it pays here, and Embel doesn't know", plan: .pro(), obstacle: .notAddedYet),
-        Account(name: "it pays for Night Owl", plan: .pro(for: "w2"), obstacle: .tiedToAnotherWorkspace("Night Owl", running: true)),
+        Account(name: "its plan ended here", plan: .ours(running: false), obstacle: nil),
+        Account(name: "it pays here, and Embel doesn't know", plan: .ours(), obstacle: .notAddedYet),
+        Account(name: "it pays for Night Owl", plan: .ours(for: "w2"), obstacle: .tiedToAnotherWorkspace("Night Owl", running: true)),
         // The server keeps the plan with the first workspace, also after it ended.
-        Account(name: "it paid for Night Owl", plan: .pro(for: "w2", running: false),
+        Account(name: "it paid for Night Owl", plan: .ours(for: "w2", running: false),
                 obstacle: .tiedToAnotherWorkspace("Night Owl", running: false)),
-        Account(name: "it pays for a workspace of someone else", plan: .pro(for: "w9"),
+        Account(name: "it pays for a workspace of someone else", plan: .ours(for: "w9"),
                 obstacle: .tiedToAnotherWorkspace(nil, running: true)),
-        Account(name: "it paid for a workspace of someone else", plan: .pro(for: "w9", running: false),
+        Account(name: "it paid for a workspace of someone else", plan: .ours(for: "w9", running: false),
                 obstacle: .tiedToAnotherWorkspace(nil, running: false)),
-        Account(name: "it pays, and no purchase named a workspace", plan: .pro(for: nil),
+        Account(name: "it pays, and no purchase named a workspace", plan: .ours(for: nil),
                 obstacle: .tiedToAnotherWorkspace(nil, running: true)),
-        Account(name: "it paid, and no purchase named a workspace", plan: .pro(for: nil, running: false), obstacle: nil),
-        Account(name: "it pays for this one", billing: Answer.billing("pro", store: "apple", original: "100"), plan: .pro(), obstacle: nil),
+        Account(name: "it paid, and no purchase named a workspace", plan: .ours(for: nil, running: false), obstacle: nil),
+        Account(name: "it pays for this one", billing: Answer.billing("pro", store: "apple", original: "100"), plan: .ours(), obstacle: nil),
         Account(name: "another one pays for this one", billing: Answer.billing("pro", store: "apple", original: "200"),
-                plan: .pro(running: false), obstacle: .paidByAnotherAppleAccount),
+                plan: .ours(running: false), obstacle: .paidByAnotherAppleAccount),
         Account(name: "another one pays, and this one never did", billing: Answer.billing("pro", store: "apple", original: "200"),
                 plan: nil, obstacle: .paidByAnotherAppleAccount),
     ])
     func accounts(_ account: Account) async throws {
-        store.outcome = .success(.recorded(try Answer.summary("studio")))
+        store.outcome = .success(.recorded(try Answer.recorded("studio")))
         // The button can be pressed before the App Store has answered; buying asks it again.
         let server = StubServer(replies: [Answer.workspaces(), account.billing, Answer.workspaces(), account.billing])
         let api = server.api()
@@ -235,6 +253,7 @@ struct PlansTests {
         #expect(store.bought == (account.obstacle == nil ? ["studio for w1"] : []))
         if let obstacle = account.obstacle {
             #expect(model.message == .problem("\(obstacle.message) Nothing was charged."))
+            #expect(model.obstacleNote == nil)
         }
 
         // Once it has answered, the page says so by itself.
@@ -242,6 +261,7 @@ struct PlansTests {
         await page.load(using: StubServer(Answer.workspaces(), account.billing).api(), from: store)
         #expect(page.obstacle == account.obstacle)
         #expect(page.sells("studio") == (account.obstacle == nil))
+        #expect(page.obstacleNote?.hasPrefix(account.obstacle?.message ?? "-") == (account.obstacle == nil ? nil : true))
     }
 
     @Test("Until the App Store has answered, a plan paid through Apple isn't said to be someone else's")
@@ -256,7 +276,7 @@ struct PlansTests {
     @Test("A purchase asks first, then shows the plan the server recorded")
     func bought() async throws {
         let (server, api) = await opened(then: Answer.workspaces(), Answer.billing())
-        store.outcome = .success(.recorded(try Answer.summary("pro")))
+        store.outcome = .success(.recorded(try Answer.recorded("pro")))
         var askedBefore: [String] = []
         store.meanwhile = { askedBefore = await server.lines }
 
@@ -268,76 +288,75 @@ struct PlansTests {
         #expect(model.billing?.currentPlanId == "pro")
         #expect(model.message == .notice("Thank you. This workspace’s Pro plan is active."))
         #expect(model.obstacle == nil)
+        #expect(["free", "pro", "studio"].filter(model.sells) == ["studio"])
     }
 
     @Test("Switching to the smaller plan says when it starts, not that the larger one was bought")
     func smallerPlan() async throws {
         let studio = Answer.billing("studio", store: "apple", original: "100")
-        let server = StubServer(Answer.workspaces(), studio, Answer.workspaces(), studio, Answer.workspaces(), studio)
+        let server = StubServer(
+            Answer.workspaces(), studio, Answer.workspaces(), studio, Answer.workspaces(), studio,
+            Answer.workspaces(), Answer.billing("studio", store: "apple", original: "100", next: "pro"), Answer.workspaces(), studio
+        )
         let api = server.api()
-        store.plan = .success(.studio())
+        store.plan = .success(.ours())
         await model.load(using: api, from: store)
-        store.outcome = .success(.recorded(try Answer.summary("studio")))
+        store.outcome = .success(.recorded(try Answer.recorded("studio")))
         let bought = await model.buy("pro", using: api, from: store)
         #expect(bought)
         #expect(model.message == .notice("Done. This workspace moves to Pro when the current month ends."))
         #expect(model.nextPlan == "pro")
         #expect(!model.sells("pro"))
 
-        // The page reads again at once, and the App Store may not know yet.
+        // The page reads again at once, and the server may not have heard of it yet.
         await model.load(using: api, from: store, staying: true)
         #expect(model.nextPlan == "pro")
+        #expect(model.message != nil)
+
+        // Once it has, the page says so itself; and when the switch is taken back, nothing of it stays.
+        await model.load(using: api, from: store)
+        #expect(model.nextPlan == "pro")
+        #expect(model.message == nil)
+        await model.load(using: api, from: store)
+        #expect(model.nextPlan == nil)
     }
 
-    @Test("Just after a switch to the larger plan the page doesn't go back to the smaller one, though the App Store still tells it")
-    func largerPlan() async throws {
-        let pro = Answer.billing("pro", store: "apple", original: "100"), studio = Answer.billing("studio", store: "apple", original: "100")
-        let server = StubServer(Answer.workspaces(), pro, Answer.workspaces(), pro, Answer.workspaces(), studio, Answer.workspaces(), studio)
+    @Test("A cancelled plan that is bought again isn't said to end, though the server hasn't heard from Apple yet")
+    func boughtAgain() async throws {
+        let cancelled = Answer.billing("pro", store: "apple", original: "100", ending: true)
+        let studio = { Answer.billing("studio", store: "apple", original: "100", ending: $0) }
+        let server = StubServer(
+            Answer.workspaces(), cancelled, Answer.workspaces(), cancelled, Answer.workspaces(), studio(true),
+            Answer.workspaces(), studio(false), Answer.workspaces(), studio(true)
+        )
         let api = server.api()
-        store.plan = .success(.pro())
+        store.plan = .success(.ours())
         await model.load(using: api, from: store)
-        store.outcome = .success(.recorded(try Answer.summary("studio")))
+        #expect(model.ending)
+        store.outcome = .success(.recorded(try Answer.recorded("studio", ending: true)))
         let bought = await model.buy("studio", using: api, from: store)
         #expect(bought)
-        for staying in [true, false] {
-            await model.load(using: api, from: store, staying: staying)
-            #expect(model.nextPlan == nil)
-            #expect(!model.ending)
-            #expect(model.sells("pro"))
+        #expect(!model.ending)
+        await model.load(using: api, from: store, staying: true)
+        #expect(!model.ending)
+        // From the next visit on the server knows, also when the person cancels it again.
+        for ending in [false, true] {
+            await model.load(using: api, from: store)
+            #expect(model.ending == ending)
         }
     }
 
-    struct Coming: Sendable, CustomTestStringConvertible {
-        let name: String
-        var billing = Answer.billing("studio", store: "apple", original: "100")
-        /// What the App Store says the plan renews as; nil when it won't.
-        let renewsAs: String?
-        var running = true
-        let next: String?
-        let ending: Bool
-        var testDescription: String { name }
-    }
-
-    @Test("What comes after this month is as the App Store has it, which knows before the server", arguments: [
-        Coming(name: "it renews", renewsAs: "studio", next: nil, ending: false),
-        Coming(name: "switched to the smaller plan", renewsAs: "pro", next: "pro", ending: false),
-        Coming(name: "cancelled a moment ago", renewsAs: nil, next: nil, ending: true),
-        Coming(name: "a cancelled plan bought again", billing: Answer.billing("studio", store: "apple", original: "100", ending: true),
-               renewsAs: "studio", next: nil, ending: false),
-        Coming(name: "a switch taken back", billing: Answer.billing("studio", store: "apple", original: "100", next: "pro"),
-               renewsAs: "studio", next: nil, ending: false),
-        Coming(name: "bought again, and the App Store still tells of the ended one", renewsAs: nil, running: false, next: nil, ending: false),
-        // Another account's plan says nothing about this workspace.
-        Coming(name: "another Apple account pays", billing: Answer.billing("studio", store: "apple", original: "200", next: "pro"),
-               renewsAs: nil, next: "pro", ending: false),
-        Coming(name: "the website pays", billing: Answer.billing("studio", store: "stripe", ending: true),
-               renewsAs: "pro", next: nil, ending: true),
-    ])
-    func coming(_ coming: Coming) async {
-        store.plan = .success(.studio(running: coming.running, next: coming.renewsAs))
-        await model.load(using: StubServer(Answer.workspaces(), coming.billing).api(), from: store)
-        #expect(model.nextPlan == coming.next)
-        #expect(model.ending == coming.ending)
+    @Test("What comes after this month is said as the server has it", arguments: [
+        (Answer.billing("studio", store: "apple", original: "100"), nil, false),
+        (Answer.billing("studio", store: "apple", original: "100", next: "pro"), "pro", false),
+        (Answer.billing("studio", store: "stripe", ending: true), nil, true),
+        (Answer.billing(), nil, false),
+    ] as [(StubServer.Reply, String?, Bool)])
+    func coming(billing: StubServer.Reply, next: String?, ending: Bool) async {
+        await model.load(using: StubServer(Answer.workspaces(), billing).api(), from: store)
+        #expect(model.nextPlan == next)
+        #expect(model.ending == ending)
+        #expect(next.map(model.sells) != true)
     }
 
     @Test("When the App Store is late to know a plan just bought, it isn't said to be someone else's, nor bought again")
@@ -346,7 +365,7 @@ struct PlansTests {
         let (_, api) = await opened(
             then: Answer.workspaces(), Answer.billing(), Answer.workspaces(), pro, Answer.workspaces(), pro
         )
-        store.outcome = .success(.recorded(try Answer.summary("pro")))
+        store.outcome = .success(.recorded(try Answer.recorded("pro")))
         _ = await model.buy("pro", using: api, from: store)
         await model.load(using: api, from: store)
         #expect(model.obstacle == nil)
@@ -365,7 +384,7 @@ struct PlansTests {
         #expect(model.obstacle == nil)
         var said: PlanObstacle?
         store.asked = { [model] in said = model.obstacle }
-        store.plan = .success(.pro())
+        store.plan = .success(.ours())
         await model.load(using: api, from: store)
         #expect(said == nil)
         #expect(model.billing?.currentPlanId == "pro")
@@ -384,7 +403,7 @@ struct PlansTests {
 
         // Back on the page, the button works again.
         store.asked = {}
-        store.outcome = .success(.recorded(try Answer.summary("pro")))
+        store.outcome = .success(.recorded(try Answer.recorded("pro")))
         let again = await model.buy("pro", using: api, from: store)
         #expect(again)
     }
@@ -403,7 +422,7 @@ struct PlansTests {
         async let slow: Void = model.load(using: api, from: store)
         await server.answer(2, workspaces)
         await server.arrived(4)
-        store.outcome = .success(.recorded(try Answer.summary("pro")))
+        store.outcome = .success(.recorded(try Answer.recorded("pro")))
         async let buying = model.buy("pro", using: api, from: store)
         await server.answer(4, workspaces)
         await server.answer(5, Answer.billingText())
@@ -419,9 +438,10 @@ struct PlansTests {
         let (server, api) = await opened(
             then: Answer.workspaces(current: "w2"), Answer.billing(),
             Answer.workspaces(current: "w2"), Answer.billing("pro", store: "apple", original: "100"),
-            Answer.workspaces(current: "w2"), Answer.billing()
+            // Night Owl has the same plan, paid on the website.
+            Answer.workspaces(current: "w2"), Answer.billing("pro", store: "stripe")
         )
-        store.outcome = .success(.recorded(try Answer.summary("pro")))
+        store.outcome = .success(.recorded(try Answer.recorded("pro")))
         store.meanwhile = { [model, store] in await model.load(using: api, from: store) }
         _ = await model.buy("pro", using: api, from: store)
         #expect(model.workspace?.id == "w1")
@@ -455,7 +475,7 @@ struct PlansTests {
         await model.load(using: api, from: store)
         #expect(model.message != nil)
 
-        store.plan = .success(.pro())
+        store.plan = .success(.ours())
         await model.load(using: api, from: store)
         #expect(model.message == nil)
         #expect(model.billing?.currentPlanId == "pro")
@@ -464,33 +484,85 @@ struct PlansTests {
 
     @Test("What the server refuses all the same says what to do about the payment")
     func refusedAfterwards() async {
-        let (_, api) = await opened(then: Answer.workspaces(), Answer.billing())
+        let paid = Answer.billing("pro", store: "stripe")
+        let (_, api) = await opened(then: Answer.workspaces(), Answer.billing(), Answer.workspaces(), paid, Answer.workspaces(), paid)
         let failure = AppleTransactionFailure(status: 409, code: "billing_active_stripe")
         store.outcome = .failure(failure)
         let bought = await model.buy("pro", using: api, from: store)
         #expect(!bought)
         #expect(model.message == .problem(failure.message))
         #expect(failure.message.contains("ask for a refund at reportaproblem.apple.com"))
+        // It says that the website pays, so the note doesn't. How to get the money back stays on the page
+        // when the person comes back to it, and on a new one both notes say what is up.
+        store.plan = .success(.ours())
+        for staying in [true, false] {
+            await model.load(using: api, from: store, staying: staying)
+            #expect(model.message == .problem(failure.message))
+            #expect(model.obstacle == .paysOnWebsite)
+            #expect(model.obstacleNote == nil)
+        }
+        model.clearMessage()
+        #expect(model.obstacleNote == PlanObstacle.paysOnWebsite.message)
+        #expect(model.paysForNothing)
     }
 
-    @Test("A purchase recorded beside another way of paying isn't said to have gone well", arguments: ["stripe", "google"])
-    func paidTwice(other: String) async throws {
+    @Test("A purchase recorded beside another way of paying isn't said to have gone well", arguments: [
+        ("stripe", nil), ("google", nil), ("apple", "200"),
+    ] as [(String, String?)])
+    func paidTwice(store other: String, original: String?) async throws {
         let (_, api) = await opened(then: Answer.workspaces(), Answer.billing())
         // The server takes a plan it knew already without looking at the other ones.
-        store.plan = .success(.pro(running: false))
-        store.outcome = .success(.recorded(try Answer.summary("pro", store: other, original: nil)))
+        store.plan = .success(.ours(running: false))
+        store.outcome = .success(.recorded(try Answer.recorded("pro", store: other, original: original)))
         let bought = await model.buy("pro", using: api, from: store)
         #expect(!bought)
         #expect(store.bought == ["pro for w1"])
-        #expect(model.message == .problem(AppleTransactionFailure.refused(by: other).message))
-        #expect(model.message?.text.contains("ask for a refund at reportaproblem.apple.com") == true)
+        #expect(model.message == .problem(PlansModel.paysForNothingNote))
+        #expect(PlansModel.paysForNothingNote.contains("ask for a refund at reportaproblem.apple.com"))
+        // Why Embel can't use it.
+        let why: [String: PlanObstacle] = ["stripe": .paysOnWebsite, "google": .paysThroughGoogle, "apple": .paidByAnotherAppleAccount]
+        #expect(model.obstacleNote == why[other]?.message)
+    }
+
+    @Test("A purchase the server couldn't record is said to come later, until it has")
+    func recordedLater() async {
+        let pro = Answer.billing("pro", store: "apple", original: "100")
+        let (_, api) = await opened(
+            then: Answer.workspaces(), Answer.billing(), Answer.workspaces(), pro, Answer.workspaces(), pro, Answer.workspaces(), pro
+        )
+        let failure = AppleTransactionFailure(status: nil, code: nil)
+        store.outcome = .failure(failure)
+        store.unrecorded = [1]
+        let bought = await model.buy("pro", using: api, from: store)
+        #expect(!bought)
+        #expect(model.message == .problem(failure.message))
+        // Only the answer was lost: the server has the plan, and the app sends the purchase again.
+        store.plan = .success(.ours())
+        for staying in [true, false] {
+            await model.load(using: api, from: store, staying: staying)
+            #expect(model.message == .problem(failure.message))
+        }
+        store.unrecorded = []
+        await model.load(using: api, from: store)
+        #expect(model.message == nil)
+        #expect(model.billing?.currentPlanId == "pro")
+    }
+
+    @Test("A purchase that can't be verified isn't said to have cost nothing")
+    func unverified() async {
+        let (_, api) = await opened(then: Answer.workspaces(), Answer.billing())
+        store.outcome = .failure(Purchases.PurchaseError.unverified)
+        let bought = await model.buy("pro", using: api, from: store)
+        #expect(!bought)
+        #expect(model.message?.text.hasPrefix("Apple’s confirmation of this purchase couldn’t be verified") == true)
+        #expect(model.message?.text.contains("Nothing was charged") == false)
     }
 
     struct Wasted: Sendable, CustomTestStringConvertible {
         let name: String
         var role = "owner"
         var billing = Answer.billing("pro", store: "stripe")
-        var plan = ApplePlan.pro()
+        var plan = ApplePlan.ours()
         let wasted: Bool
         var testDescription: String { name }
     }
@@ -504,9 +576,8 @@ struct PlansTests {
                billing: Answer.billing("pro", store: "apple", original: "100"), wasted: false),
         Wasted(name: "it pays for the workspace", billing: Answer.billing("pro", store: "apple", original: "100"), wasted: false),
         Wasted(name: "Restore purchases can still add it", billing: Answer.billing(), wasted: false),
-        Wasted(name: "cancelled already", plan: .pro(next: nil), wasted: false),
-        Wasted(name: "ended", plan: .pro(running: false), wasted: false),
-        Wasted(name: "it is for another workspace", plan: .pro(for: "w2"), wasted: false),
+        Wasted(name: "ended", plan: .ours(running: false), wasted: false),
+        Wasted(name: "it is for another workspace", plan: .ours(for: "w2"), wasted: false),
     ])
     func wasted(_ wasted: Wasted) async {
         store.plan = .success(wasted.plan)
@@ -522,7 +593,7 @@ struct PlansTests {
         store.outcome = .success(.pending)
         _ = await model.buy("pro", using: api, from: store)
         #expect(model.message != nil)
-        store.plan = .success(.pro())
+        store.plan = .success(.ours())
         await model.load(using: api, from: store)
         #expect(model.message == nil)
         #expect(model.paysForNothing)
@@ -541,6 +612,18 @@ struct PlansTests {
         #expect(!model.sells("studio"))
     }
 
+    @Test("When the plan can't be read again after a purchase was stopped, the page still says why nothing is for sale")
+    func staleAfterStopping() async {
+        let paid = Answer.billing("pro", store: "stripe")
+        let (_, api) = await opened(then: Answer.workspaces(), paid, .noConnection)
+        _ = await model.buy("pro", using: api, from: store)
+        #expect(model.obstacleNote == nil)
+        model.clearMessage()
+        await model.load(using: api, from: store)
+        #expect(model.message == .problem("Your plan couldn’t be refreshed. Check your connection, then open Plans again."))
+        #expect(model.obstacleNote == PlanObstacle.paysOnWebsite.message)
+    }
+
     @Test("Once the plan can be read again, the page doesn't go on saying it couldn't be checked")
     func checkedAgain() async {
         let (_, api) = await opened(then: .noConnection, Answer.workspaces(), Answer.billing(), Answer.workspaces(), Answer.billing())
@@ -556,15 +639,46 @@ struct PlansTests {
         _ = await opened()
         await model.restore(from: store)
         #expect(model.message == .notice("This Apple account has no Embel plan to restore."))
-        store.restored = .success(.init(workspaceId: "W1", billing: try Answer.summary("pro")))
+        store.restored = .success(try Answer.recorded("pro", for: "W1"))
         await model.restore(from: store)
         #expect(model.message == .notice("Your purchases are restored."))
+        #expect(model.billing?.currentPlanId == "pro")
+        #expect(model.obstacle == nil)
+        store.restored = .failure(CancellationError())
+        await model.restore(from: store)
+        #expect(model.message == nil)
         store.restored = .failure(URLError(.notConnectedToInternet))
         await model.restore(from: store)
         #expect(model.message == .problem("Purchases couldn’t be restored. Check your connection and try again."))
+        // The app doesn't send a restored plan again by itself, so it doesn't promise to.
+        store.restored = .failure(AppleTransactionFailure(status: nil, code: nil))
+        await model.restore(from: store)
+        #expect(model.message == .problem("Purchases couldn’t be restored. Check your connection and try again."))
+        store.restored = .failure(AppleTransactionFailure(status: 401, code: nil))
+        await model.restore(from: store)
+        #expect(model.message?.text.hasPrefix("Your session ended.") == true)
         store.restored = .failure(Purchases.PurchaseError.paymentOverdue)
         await model.restore(from: store)
         #expect(model.message == .problem("The last payment through Apple didn’t go through. Updating the payment method in your Apple account keeps the plan."))
+    }
+
+    @Test("Beside what Restore purchases found, the page still says why there is nothing to buy; a plan it can add isn't advised twice")
+    func notesBesideRestoring() async {
+        let theirs = StubServer(Answer.workspaces(), Answer.billing("pro", store: "apple", original: "200"))
+        await model.load(using: theirs.api(), from: store)
+        await model.restore(from: store)
+        #expect(model.message == .notice("This Apple account has no Embel plan to restore."))
+        #expect(model.obstacleNote == PlanObstacle.paidByAnotherAppleAccount.message)
+
+        let page = PlansModel()
+        store.plan = .success(.ours())
+        await page.load(using: StubServer(Answer.workspaces(), Answer.billing()).api(), from: store)
+        #expect(page.obstacle == .notAddedYet)
+        #expect(page.obstacleNote?.contains("ask for a refund at reportaproblem.apple.com") == true)
+        store.restored = .failure(URLError(.notConnectedToInternet))
+        await page.restore(from: store)
+        #expect(page.message != nil)
+        #expect(page.obstacleNote == nil)
     }
 
     @Test("A plan just restored is this account's, also while the App Store is late with it")
@@ -574,7 +688,7 @@ struct PlansTests {
         let api = server.api()
         await model.load(using: api, from: store)
         #expect(model.obstacle == .paidByAnotherAppleAccount)
-        store.restored = .success(.init(workspaceId: "w1", billing: try Answer.summary("pro")))
+        store.restored = .success(try Answer.recorded("pro"))
         await model.restore(from: store)
         await model.load(using: api, from: store, staying: true)
         #expect(model.obstacle == nil)
@@ -593,9 +707,45 @@ struct PlansTests {
     func restoredElsewhere(workspaceId: String, refusal: String?, says: String) async throws {
         _ = await opened()
         store.restored = if let refusal { .failure(AppleTransactionFailure(status: 409, code: refusal)) }
-            else { .success(.init(workspaceId: workspaceId, billing: try Answer.summary("pro"))) }
+            else { .success(try Answer.recorded("pro", for: workspaceId)) }
         await model.restore(from: store)
         #expect(model.message == .notice(says))
         #expect(model.billing?.currentPlanId == "free")
+    }
+
+    @Test("Restoring a plan beside another Apple account's says that it is paid for nothing")
+    func restoredForNothing() async throws {
+        let theirs = Answer.billing("pro", store: "apple", original: "200")
+        let server = StubServer(Answer.workspaces(), theirs, Answer.workspaces(), theirs)
+        let api = server.api()
+        store.plan = .success(.ours())
+        await model.load(using: api, from: store)
+        #expect(model.paysForNothing)
+        store.restored = .success(try Answer.recorded("pro", original: "200"))
+        await model.restore(from: store)
+        #expect(model.message == .problem(PlansModel.paysForNothingNote))
+        await model.load(using: api, from: store, staying: true)
+        #expect(model.paysForNothing)
+        #expect(model.obstacle == .paidByAnotherAppleAccount)
+    }
+
+    @Test("While Apple retries a payment, Restore purchases says so, until it went through")
+    func restoredWhileOverdue() async {
+        let overdue = Answer.billing("pro", store: "apple", original: "100", status: "past_due")
+        let server = StubServer(
+            Answer.workspaces(), overdue, Answer.workspaces(), overdue,
+            Answer.workspaces(), Answer.billing("pro", store: "apple", original: "100")
+        )
+        let api = server.api()
+        store.plan = .success(.ours())
+        await model.load(using: api, from: store)
+        store.restored = .failure(Purchases.PurchaseError.paymentOverdue)
+        await model.restore(from: store)
+        let says = PlansModel.Message.notice("This workspace still has its plan, so there’s nothing to restore.")
+        #expect(model.message == says)
+        await model.load(using: api, from: store)
+        #expect(model.message == says)
+        await model.load(using: api, from: store)
+        #expect(model.message == nil)
     }
 }

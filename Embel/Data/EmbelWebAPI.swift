@@ -720,15 +720,6 @@ struct AppleTransactionFailure: Error, Equatable {
     /// Where Apple takes requests for a refund.
     static let refunds = "reportaproblem.apple.com"
 
-    /// What the server answers when the workspace already pays another way.
-    static func refused(by store: String?) -> AppleTransactionFailure {
-        switch store {
-        case "stripe": AppleTransactionFailure(status: 409, code: "billing_active_stripe")
-        case "google": AppleTransactionFailure(status: 409, code: "billing_active_google")
-        default: AppleTransactionFailure(status: nil, code: nil)
-        }
-    }
-
     /// Said after Apple took the payment. Plans asks before (`PlanObstacle`), so a refusal here is about
     /// something that changed while the person was paying.
     @MainActor var message: String {

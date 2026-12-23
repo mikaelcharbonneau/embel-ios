@@ -23,6 +23,22 @@ extension View {
     func visitTask(id: some Equatable = 0, _ action: @escaping @MainActor () async -> Void) -> some View {
         modifier(VisitTask(id: id, action: action))
     }
+
+    /// `onDisappear`, also for a section that is kept alive: when the person goes to another one.
+    func onLeaving(_ action: @escaping @MainActor () -> Void) -> some View {
+        modifier(Leaving(action: action))
+    }
+}
+
+private struct Leaving: ViewModifier {
+    let action: @MainActor () -> Void
+    @Environment(\.sectionShown) private var shown
+
+    func body(content: Content) -> some View {
+        content
+            .onDisappear { action() }
+            .onChange(of: shown) { if !shown { action() } }
+    }
 }
 
 private struct VisitTask<ID: Equatable>: ViewModifier {

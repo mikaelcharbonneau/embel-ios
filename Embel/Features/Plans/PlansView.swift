@@ -96,7 +96,7 @@ struct PlansView: View {
         .navigationTitle("Plans")
         // Read again on every visit: the plan may have been bought or changed on the website meanwhile.
         .visitTask { await load() }
-        .onDisappear { model.close() }
+        .onLeaving { model.close() }
         #if os(macOS)
         // A Mac has no in-app subscriptions sheet: the App Store's own page opens instead. The plan is
         // read again when the person comes back to Embel, from there or from the website.
@@ -136,20 +136,17 @@ struct PlansView: View {
     }
 
     @ViewBuilder private func statusNotes(_ billing: BillingSummary) -> some View {
-        // Not twice, when a button was just answered with it.
-        if let obstacle = model.obstacle, model.message?.text.hasPrefix(obstacle.message) != true {
-            SettingsNote(text: obstacle.message)
-        }
+        if let note = model.obstacleNote { SettingsNote(text: note) }
         if model.paysForNothing, model.message?.text.contains(AppleTransactionFailure.refunds) != true {
             SettingsNote(text: PlansModel.paysForNothingNote, danger: true)
         }
         if !purchases.unrecorded.isEmpty, model.message == nil, model.obstacle != .notAddedYet {
             SettingsNote(
-                text: "Apple confirmed a purchase that Embel hasn’t recorded yet. \(Platform.tapCapitalized) Restore purchases to add it.",
+                text: "Apple confirmed a purchase that Embel hasn’t recorded yet. It tries again each time you open Plans.",
                 danger: true
             )
         }
-        if billing.subscription?.status == "past_due" {
+        if model.overdue {
             SettingsNote(
                 text: store == "apple"
                     ? "The last payment through Apple didn’t go through. Apple is trying again; updating the payment method in the Apple account that pays keeps the plan."
@@ -287,7 +284,7 @@ struct PlansView: View {
                 ? "No new credits arrive on Free. Free monthly credits go to each person’s first workspace only."
                 : "New credits arrive on \(date)."
         }
-        if subscription.status == "past_due" { return nil }
+        if model.overdue { return nil }
         if model.ending { return "The plan ends on \(date). The workspace returns to Free after that." }
         if let pending = model.nextPlan {
             let next = billing.plans?.first(where: { $0.id == pending })
@@ -313,7 +310,8 @@ struct PlansView: View {
         // The sidebar and the Menu show the plan and the credits too.
         if let billing = model.billing, let shown = shell.credits,
            shown.planId != billing.currentPlanId || shown.balance != billing.balance {
-            await shell.reload(using: app.backend)
+            // Its own task: closing Plans meanwhile would leave the credits unread, and their line gone.
+            await Task { await shell.reload(using: app.backend) }.value
         }
         await products
         if !model.busy { await purchases.sendUnrecorded() }

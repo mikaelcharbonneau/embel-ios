@@ -330,6 +330,8 @@ struct WorkspaceSettingsView: View {
     private func renewal(_ billing: BillingSummary) -> String? {
         let date = SettingsDates.renewalDay(billing.subscription?.currentPeriodEnd ?? billing.periodEnd)
         if let subscription = billing.subscription {
+            // While a payment is failing, the month is over already.
+            if subscription.status == "past_due" { return nil }
             return subscription.cancelAtPeriodEnd
                 ? "The plan ends on \(date). The workspace returns to Free after that."
                 : "The plan renews on \(date)."
@@ -356,10 +358,17 @@ struct WorkspaceSettingsView: View {
         case .leave: "You lose access to its brands and credits right away. Brands and files you made stay in the workspace. To come back, you’ll need a new invitation."
         case .newLink: "The current link stops working. People who already joined stay."
         case .turnOffLink: "Nobody can join with it anymore. People who already joined stay."
-        case .transfer: "They take over billing, members and deleting the workspace. You stay a member."
-        case .delete: "Its brands, files, credits and plan are deleted for everyone. This can’t be undone."
+        case .transfer:
+            "They take over billing, members and deleting the workspace. You stay a member."
+                + (paidThroughApple ? " Its plan is paid through Apple, which goes on charging the Apple account that bought it until it’s cancelled there." : "")
+        case .delete:
+            "Its brands, files, credits and plan are deleted for everyone. This can’t be undone."
+                + (paidThroughApple ? " A plan paid through Apple isn’t cancelled by this. Cancel it first in \(Platform.subscriptionSettings)." : "")
         }
     }
+
+    /// Apple's plans are only cancelled by the person who pays.
+    private var paidThroughApple: Bool { billing?.store == "apple" }
 
     private func confirmAction(_ item: Confirm) -> String {
         switch item.action {
