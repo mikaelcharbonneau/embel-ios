@@ -51,7 +51,7 @@ struct PurchaseRecordingTests {
     }
 
     @Test("Without a session the purchase stays to be sent again, and the message says to sign in")
-    func sessionEnded() async {
+    @MainActor func sessionEnded() async {
         let api = EmbelWebAPI(
             baseURL: URL(string: "https://embel.test")!,
             transport: { _, _ in throw URLError(.badServerResponse) },
@@ -66,16 +66,27 @@ struct PurchaseRecordingTests {
     }
 
     @Test("A purchase that wasn't recorded never reads as 'nothing was charged'")
-    func messages() {
+    @MainActor func messages() {
         let lost = AppleTransactionFailure(status: nil, code: nil)
         #expect(lost.message.hasPrefix("Apple confirmed the purchase, but Embel couldn’t record it yet."))
         let refused = AppleTransactionFailure(status: 400, code: nil)
         #expect(refused.message == "Embel couldn’t confirm this purchase with Apple. \(Platform.tapCapitalized) Restore purchases to try again.")
         // Refused for good, after Apple took the payment: each says how to get it back.
-        for code in ["workspace_owner_required", "billing_active_stripe", "billing_active_google", "apple_other_workspace"] {
+        for code in [
+            "workspace_owner_required", "workspace_unavailable", "not_found",
+            "billing_active_stripe", "billing_active_google", "apple_other_workspace",
+        ] {
             let failure = AppleTransactionFailure(status: 409, code: code)
             #expect(failure.message.contains("ask for a refund at reportaproblem.apple.com"), "\(code)")
         }
+    }
+
+    @Test("A month that is over, or a plan a larger one replaced, isn't sent: the server would take it for the plan's end", arguments: [
+        (-60.0, false, true), (0, false, true), (60, false, false), (60, true, true), (nil, false, false),
+    ] as [(Double?, Bool, Bool)])
+    func over(endsIn: Double?, upgraded: Bool, over: Bool) {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(Purchases.isOver(expires: endsIn.map(now.addingTimeInterval), upgraded: upgraded, now: now) == over)
     }
 
     @Test("Each plan has one App Store product, and back")

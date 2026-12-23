@@ -717,25 +717,51 @@ struct AppleTransactionFailure: Error, Equatable {
         return ![401, 408, 429].contains(status)
     }
 
+    /// Where Apple takes requests for a refund.
+    static let refunds = "reportaproblem.apple.com"
+
+    /// What the server answers when the workspace already pays another way.
+    static func refused(by store: String?) -> AppleTransactionFailure {
+        switch store {
+        case "stripe": AppleTransactionFailure(status: 409, code: "billing_active_stripe")
+        case "google": AppleTransactionFailure(status: 409, code: "billing_active_google")
+        default: AppleTransactionFailure(status: nil, code: nil)
+        }
+    }
+
     /// Said after Apple took the payment. Plans asks before (`PlanObstacle`), so a refusal here is about
     /// something that changed while the person was paying.
-    var message: String {
-        let refund = " If Apple charged you, cancel the new plan in \(Platform.subscriptionSettingsShort) and ask for a refund at reportaproblem.apple.com."
+    @MainActor var message: String {
+        let refund = " If Apple charged you, cancel the new plan in \(Platform.subscriptionSettingsShort) and ask for a refund at \(Self.refunds)."
         switch code {
         case "workspace_owner_required":
             return "Only the workspace owner can change the plan, so Embel can’t use this purchase." + refund
+        case "workspace_unavailable", "not_found":
+            return "This workspace isn’t available to you anymore, so Embel can’t use this purchase." + refund
         case "billing_active_stripe":
             return "This workspace already pays for its plan on the Embel website, so Embel can’t use this purchase." + refund
         case "billing_active_google":
             return "This workspace already pays for its plan through Google Play, so Embel can’t use this purchase." + refund
         case "apple_other_workspace":
             // Apple changed the plan its account already had, and tells the server so by itself.
-            return "Your Apple account pays for another Embel workspace, so this purchase went there. If you don’t want it, ask for a refund at reportaproblem.apple.com."
+            return "Your Apple account pays for another Embel workspace, so this purchase went there. If you don’t want it, cancel it in \(Platform.subscriptionSettingsShort) and ask for a refund at \(Self.refunds)."
         default: break
         }
         if status == 401 { return "Your session ended. Sign in again; your purchase is added to Embel after that." }
         if definite { return "Embel couldn’t confirm this purchase with Apple. \(Platform.tapCapitalized) Restore purchases to try again." }
         return "Apple confirmed the purchase, but Embel couldn’t record it yet. Embel tries again by itself; you can also \(Platform.tap) Restore purchases."
+    }
+
+    /// Said instead when Restore purchases sent a plan bought before: nothing was charged, and the plan
+    /// may well be in use where it belongs.
+    var restoreNotice: String? {
+        switch code {
+        case "workspace_owner_required", "workspace_unavailable", "not_found":
+            "This Apple account’s plan is for a workspace you don’t own, so there’s nothing to restore here."
+        case "apple_other_workspace":
+            "This Apple account’s plan is for another workspace, so there’s nothing to restore here."
+        default: nil
+        }
     }
 }
 

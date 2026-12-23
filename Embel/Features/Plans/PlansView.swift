@@ -35,7 +35,10 @@ struct PlansView: View {
                 .onChange(of: model.message) { _, message in
                     guard let message else { return }
                     withAnimation { page.scrollTo(Self.top, anchor: .top) }
-                    AccessibilityNotification.Announcement(message.text).post()
+                    // Over the name of the button that takes the pressed one's place.
+                    var spoken = AttributedString(message.text)
+                    spoken.accessibilitySpeechAnnouncementPriority = .high
+                    AccessibilityNotification.Announcement(spoken).post()
                 }
         }
     }
@@ -93,6 +96,7 @@ struct PlansView: View {
         .navigationTitle("Plans")
         // Read again on every visit: the plan may have been bought or changed on the website meanwhile.
         .visitTask { await load() }
+        .onDisappear { model.close() }
         #if os(macOS)
         // A Mac has no in-app subscriptions sheet: the App Store's own page opens instead. The plan is
         // read again when the person comes back to Embel, from there or from the website.
@@ -123,9 +127,11 @@ struct PlansView: View {
             Text(monthly.map { "\(left) of \(Wording.counted($0, "credit", "credits")) left" } ?? "\(Wording.counted(left, "credit", "credits")) left")
                 .font(.embelBody)
                 .foregroundStyle(Tokens.Palette.text)
-            Text(renewal(billing))
-                .font(.embelSmall)
-                .foregroundStyle(Tokens.Palette.textMuted)
+            if let renewal = renewal(billing) {
+                Text(renewal)
+                    .font(.embelSmall)
+                    .foregroundStyle(Tokens.Palette.textMuted)
+            }
         }
     }
 
@@ -133,6 +139,15 @@ struct PlansView: View {
         // Not twice, when a button was just answered with it.
         if let obstacle = model.obstacle, model.message?.text.hasPrefix(obstacle.message) != true {
             SettingsNote(text: obstacle.message)
+        }
+        if model.paysForNothing, model.message?.text.contains(AppleTransactionFailure.refunds) != true {
+            SettingsNote(text: PlansModel.paysForNothingNote, danger: true)
+        }
+        if !purchases.unrecorded.isEmpty, model.message == nil, model.obstacle != .notAddedYet {
+            SettingsNote(
+                text: "Apple confirmed a purchase that Embel hasn’t recorded yet. \(Platform.tapCapitalized) Restore purchases to add it.",
+                danger: true
+            )
         }
         if billing.subscription?.status == "past_due" {
             SettingsNote(
@@ -176,7 +191,11 @@ struct PlansView: View {
                 .font(.embelSmall)
                 .foregroundStyle(Tokens.Palette.textMuted)
             VStack(alignment: .leading, spacing: Tokens.Space.s1) {
-                Label("\(credits) credits each month", systemImage: "checkmark")
+                Label(
+                    plan == "free" && billing.workspace?.freeAllowance == false
+                        ? "No monthly credits in this workspace" : "\(credits) credits each month",
+                    systemImage: "checkmark"
+                )
                 Label(people == 1 ? "1 person" : "Up to \(people) people", systemImage: "checkmark")
             }
             .font(.embelSmall)
@@ -194,14 +213,17 @@ struct PlansView: View {
         let subscription = billing.subscription
         if plan == "free" {
             if subscription != nil {
-                SettingsNote(text: subscription?.cancelAtPeriodEnd == true
+                SettingsNote(text: model.ending
                     ? "This workspace returns to Free when the month paid for ends."
                     : "If \(billing.planName) is cancelled, this workspace returns to Free when the month paid for ends.")
             }
-        } else if let pending = subscription?.pendingPlanId, pending == plan {
+        } else if plan == model.nextPlan {
             SettingsNote(text: "Starts on \(SettingsDates.renewalDay(subscription?.currentPeriodEnd ?? billing.periodEnd)).")
         } else if store == "apple", plan == current, model.obstacle == nil {
-            Button("Manage subscription") { managing = true }
+            Button("Manage subscription") {
+                model.clearMessage()
+                managing = true
+            }
                 .buttonStyle(EmbelButtonStyle(variant: .secondary))
         } else if model.sells(plan), purchases.products[plan] != nil {
             Button {
@@ -229,8 +251,9 @@ struct PlansView: View {
                 .buttonStyle(EmbelButtonStyle(variant: .secondary))
                 .disabled(model.busy)
                 .fixedSize()
+                SettingsNote(text: "Payment is charged to your Apple account. The subscription renews each month unless it’s cancelled at least 24 hours before the end of the period. Manage or cancel it in your Apple account settings.")
             }
-            SettingsNote(text: "Payment is charged to your Apple account. The subscription renews each month unless it’s cancelled at least 24 hours before the end of the period. Manage or cancel it in your Apple account settings. Credits don’t carry over to the next month.")
+            SettingsNote(text: "Credits don’t carry over to the next month.")
             HStack(spacing: Tokens.Space.s4) {
                 link("Terms of Use", "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")
                 link("Embel terms", "https://www.embel.xyz/terms")
@@ -256,11 +279,17 @@ struct PlansView: View {
         return plan == "pro" ? "$7.99 a month" : "$27.99 a month"
     }
 
-    private func renewal(_ billing: BillingSummary) -> String {
+    /// What happens when the month ends. Nothing while a payment is failing, which has its own note.
+    private func renewal(_ billing: BillingSummary) -> String? {
         let date = SettingsDates.renewalDay(billing.subscription?.currentPeriodEnd ?? billing.periodEnd)
-        guard let subscription = billing.subscription else { return "New credits arrive on \(date)." }
-        if subscription.cancelAtPeriodEnd { return "The plan ends on \(date). The workspace returns to Free after that." }
-        if let pending = subscription.pendingPlanId {
+        guard let subscription = billing.subscription else {
+            return billing.workspace?.monthlyCredits == 0
+                ? "No new credits arrive on Free. Free monthly credits go to each person’s first workspace only."
+                : "New credits arrive on \(date)."
+        }
+        if subscription.status == "past_due" { return nil }
+        if model.ending { return "The plan ends on \(date). The workspace returns to Free after that." }
+        if let pending = model.nextPlan {
             let next = billing.plans?.first(where: { $0.id == pending })
             let name = next?.name ?? pending.capitalized
             let credits = next?.monthlyCredits ?? Self.fallbackCredits[pending] ?? 0
@@ -271,7 +300,7 @@ struct PlansView: View {
 
     // MARK: Actions
 
-    private func load() async {
+    private func load(staying: Bool = false) async {
         #if DEBUG
         if ShellModel.debugSample {
             model.loadSample()
@@ -280,17 +309,19 @@ struct PlansView: View {
         }
         #endif
         async let products: Void = purchases.loadProducts()
-        await model.load(using: api, from: purchases)
-        // The sidebar and the Menu name the plan too.
-        if let billing = model.billing, let shown = shell.credits, shown.planId != billing.currentPlanId {
+        await model.load(using: api, from: purchases, staying: staying)
+        // The sidebar and the Menu show the plan and the credits too.
+        if let billing = model.billing, let shown = shell.credits,
+           shown.planId != billing.currentPlanId || shown.balance != billing.balance {
             await shell.reload(using: app.backend)
         }
         await products
+        if !model.busy { await purchases.sendUnrecorded() }
     }
 
     /// The same, with the rest of the app, when the plan or credits may have changed here.
-    private func refresh() async {
-        await load()
+    private func refresh(staying: Bool = false) async {
+        await load(staying: staying)
         await shell.reload(using: app.backend)
     }
 
@@ -298,11 +329,11 @@ struct PlansView: View {
         let bought = await model.buy(plan, using: api, from: purchases)
         if bought { Haptics.play(.success) } else if case .problem = model.message { Haptics.play(.failure) }
         // What stood in the way is new here, too. Only changing one's mind leaves all as it was.
-        if model.message == nil { await load() } else { await refresh() }
+        if model.message == nil { await load() } else { await refresh(staying: true) }
     }
 
     private func restore() async {
         await model.restore(from: purchases)
-        await refresh()
+        await refresh(staying: true)
     }
 }
