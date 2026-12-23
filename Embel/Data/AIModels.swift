@@ -81,6 +81,9 @@ final class AIModelChoice {
 
     /// Reads what the server offers. Without an answer the list stays as it was.
     func load(using api: EmbelWebAPI?) async {
+        #if DEBUG
+        if ShellModel.debugSample { return }
+        #endif
         guard let api else { return }
         do {
             options = try await api.aiModels()
