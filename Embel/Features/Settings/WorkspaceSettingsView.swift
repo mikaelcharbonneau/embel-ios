@@ -70,7 +70,8 @@ struct WorkspaceSettingsView: View {
             }
         }
         .disabled(busy)
-        .visitTask { await load() }
+        // Also after the Plans sheet of iPad and Mac, which leaves this page on screen behind it.
+        .visitTask(id: shell.plansOpen) { await load() }
         .alert("New workspace", isPresented: $creating) {
             TextField("Workspace name", text: $newName)
             Button("Cancel", role: .cancel) {}
@@ -330,6 +331,8 @@ struct WorkspaceSettingsView: View {
     private func renewal(_ billing: BillingSummary) -> String? {
         let date = SettingsDates.renewalDay(billing.subscription?.currentPeriodEnd ?? billing.periodEnd)
         if let subscription = billing.subscription {
+            // While a payment is failing, the month is over already.
+            if subscription.status == "past_due" { return nil }
             return subscription.cancelAtPeriodEnd
                 ? "The plan ends on \(date). The workspace returns to Free after that."
                 : "The plan renews on \(date)."
@@ -356,10 +359,17 @@ struct WorkspaceSettingsView: View {
         case .leave: "You lose access to its brands and credits right away. Brands and files you made stay in the workspace. To come back, you’ll need a new invitation."
         case .newLink: "The current link stops working. People who already joined stay."
         case .turnOffLink: "Nobody can join with it anymore. People who already joined stay."
-        case .transfer: "They take over billing, members and deleting the workspace. You stay a member."
-        case .delete: "Its brands, files, credits and plan are deleted for everyone. This can’t be undone."
+        case .transfer:
+            "They take over billing, members and deleting the workspace. You stay a member."
+                + (paidThroughApple ? " Apple goes on charging a plan paid through Apple to the account that bought it, until it’s cancelled there." : "")
+        case .delete:
+            "Its brands, files, credits and plan are deleted for everyone. This can’t be undone."
+                + (paidThroughApple ? " A plan paid through Apple isn’t cancelled by this. If you bought it, cancel it first in \(Platform.subscriptionSettings)." : "")
         }
     }
+
+    /// Apple's plans are only cancelled by the person who pays. While the plan isn't known, it may be one.
+    private var paidThroughApple: Bool { billing.map { $0.store == "apple" } ?? true }
 
     private func confirmAction(_ item: Confirm) -> String {
         switch item.action {
@@ -405,7 +415,7 @@ struct WorkspaceSettingsView: View {
                 // Switched on the website or on another device: the rest of the app goes along.
                 Task { await shell.follow(current.id, using: app.backend) }
                 async let members = api.members(of: current.id)
-                async let billing = api.billing()
+                async let billing = api.billing(of: current.id)
                 async let candidates: [TransferCandidate] = current.isOwner ? api.transferCandidates(for: current.id) : []
                 // Each part is read by itself: one that fails keeps what it showed, and the page says so.
                 var incomplete = false

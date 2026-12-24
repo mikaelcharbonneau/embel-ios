@@ -34,20 +34,20 @@ enum Platform {
     static var tapCapitalized: String { isMac ? "Click" : "Tap" }
 
     /// Where a plan paid through Apple is changed or cancelled, to end a sentence that says so.
-    static var subscriptionSettings: String {
+    @MainActor static var subscriptionSettings: String {
         #if os(macOS)
         return "the App Store on your Mac: click your name, then Account Settings, then Manage beside Subscriptions"
         #else
-        return "your iPhone’s Settings: tap your name, then Subscriptions"
+        return "your \(deviceName)’s Settings: tap your name, then Subscriptions"
         #endif
     }
 
     /// The same place, named without the steps.
-    static var subscriptionSettingsShort: String {
+    @MainActor static var subscriptionSettingsShort: String {
         #if os(macOS)
         return "the App Store’s Account Settings on your Mac"
         #else
-        return "your iPhone’s Settings"
+        return "your \(deviceName)’s Settings"
         #endif
     }
 }

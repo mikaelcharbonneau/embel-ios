@@ -51,7 +51,7 @@ struct PurchaseRecordingTests {
     }
 
     @Test("Without a session the purchase stays to be sent again, and the message says to sign in")
-    func sessionEnded() async {
+    @MainActor func sessionEnded() async {
         let api = EmbelWebAPI(
             baseURL: URL(string: "https://embel.test")!,
             transport: { _, _ in throw URLError(.badServerResponse) },
@@ -66,13 +66,53 @@ struct PurchaseRecordingTests {
     }
 
     @Test("A purchase that wasn't recorded never reads as 'nothing was charged'")
-    func messages() {
+    @MainActor func messages() {
         let lost = AppleTransactionFailure(status: nil, code: nil)
         #expect(lost.message.hasPrefix("Apple confirmed the purchase, but Embel couldn’t record it yet."))
         let refused = AppleTransactionFailure(status: 400, code: nil)
         #expect(refused.message == "Embel couldn’t confirm this purchase with Apple. \(Platform.tapCapitalized) Restore purchases to try again.")
-        let notOwner = AppleTransactionFailure(status: 403, code: "workspace_owner_required")
-        #expect(notOwner.message == "Only the workspace owner can change the plan.")
+        // Refused for good, after Apple took the payment: each says how to get it back.
+        for code in [
+            "workspace_owner_required", "workspace_unavailable", "not_found",
+            "billing_active_stripe", "billing_active_google", "apple_other_workspace",
+        ] {
+            let failure = AppleTransactionFailure(status: 409, code: code)
+            #expect(failure.message.contains("ask for a refund at reportaproblem.apple.com"), "\(code)")
+        }
+    }
+
+    struct Month: Sendable, CustomTestStringConvertible {
+        let name: String
+        /// Seconds from now.
+        let endsIn: Double?
+        var followed = false
+        var upgraded = false
+        let does: Purchases.Arrival
+        var testDescription: String { name }
+    }
+
+    private static let harbor = "0f7c1a52-0000-4000-8000-00000000000a"
+
+    @Test("Only the last month is sent: the server would take an older one for the end of the plan", arguments: [
+        Month(name: "the running month", endsIn: 60, does: .send(workspaceId: harbor)),
+        Month(name: "a month that is over", endsIn: -60, does: .past),
+        Month(name: "a month that ends now", endsIn: 0, does: .past),
+        // Apple renews up to a day early.
+        Month(name: "its last hours, with the next month paid", endsIn: 60, followed: true, does: .past),
+        Month(name: "replaced by the larger plan", endsIn: 60, upgraded: true, does: .past),
+        Month(name: "without an end", endsIn: nil, does: .send(workspaceId: harbor)),
+    ])
+    func arrival(_ month: Month) {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func arrival(in workspace: UUID?) -> Purchases.Arrival {
+            Purchases.arrival(
+                expires: month.endsIn.map(now.addingTimeInterval), followed: month.followed, upgraded: month.upgraded,
+                workspace: workspace, now: now
+            )
+        }
+        #expect(arrival(in: UUID(uuidString: Self.harbor)) == month.does)
+        // Without a workspace there is nowhere to send it.
+        #expect(arrival(in: nil) == (month.does == .past ? .past : .wait))
     }
 
     @Test("Each plan has one App Store product, and back")
